@@ -1,0 +1,29 @@
+# Streaming CCN VTube with OBS
+
+*Updated 28 November 2026, 23:30*
+
+1. **The OBS view.** The page with `?view=obs` shows the avatar alone, without controls. Its address is made by **Open the OBS view** or **Copy its address**, and carries the avatar kind and background, for example `…/ccn-vtube/?view=obs&avatar=3d&bg=transparent`. In the OBS view, double-click (or press H or Esc) to show the controls; do the same to hide them.
+
+2. **Way one: Window Capture (the simplest, and recommended).**
+   2.1. In the main CCN VTube window, choose the avatar, start the camera and, if wanted, the microphone.
+   2.2. Choose the **Green screen** background, then press **Open the OBS view**. The camera moves to the new window, so it is used only once; the main window becomes its remote control (expressions, background, avatar) and shows what the OBS view shows.
+   2.3. In OBS: Sources → + → **Window Capture** (on macOS, **macOS Screen Capture** → Window), and pick the CCN VTube OBS window.
+   2.4. Right-click the source → Filters → + → **Chroma Key**, Key colour Green. The green disappears and the avatar sits over the stream.
+   2.5. **Keep the OBS view uncovered and not minimised** (a second screen, or beside OBS, is ideal): browsers stop drawing windows that are hidden, and the capture would freeze. The main window may be covered or minimised freely.
+
+3. **Way two: Browser Source (transparent, no chroma key).**
+   3.1. OBS's own browser does not allow the camera by default. Start OBS with the launch option `--enable-media-stream` (Windows: add it to the shortcut's Target; macOS: `open -a OBS --args --enable-media-stream`).
+   3.2. Sources → + → **Browser**; URL: the OBS view address with `bg=transparent`; width 1280, height 720 (or 1920 × 1080); tick **Control audio via OBS** only if the microphone is wanted through OBS.
+   3.3. This source tracks the camera itself. A VRM model or 2D artwork is loaded into it once: right-click the source → **Interact**, double-click the stage to show the controls, load the file. It is remembered by that source afterwards.
+   3.4. On Windows, a camera can usually be used by one program at a time: close the camera in the main CCN VTube window first.
+
+4. **Keys** (also in the OBS view): 1 Neutral, 2 Happy, 3 Angry, 4 Sad, 5 Surprised, 6 Relaxed; P star sparkles; B next background; R start or stop recording.
+
+5. **Good results.**
+   5.1. Light the face from the front; avoid a bright window behind.
+   5.2. Keep the camera at eye height, about an arm's length away.
+   5.3. If the avatar moves opposite to what is expected, untick **Mirror**.
+   5.4. If the frame rate drops, fast mode switches on; it can be forced in the Performance section.
+
+---
+© Computational Classnotes · CC BY-NC-SA 4.0

@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CCN VTube</title>
+<meta name="description" content="CCN VTube: a 2D and 3D avatar that follows your face from the webcam, with microphone lip-sync, for streaming through OBS.">
+<meta name="theme-color" content="#1b1d3a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="CCN VTube">
+<link rel="stylesheet" href="src/style.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three/three.module.js",
+    "three/addons/": "./vendor/three/addons/",
+    "@pixiv/three-vrm": "./vendor/three-vrm/three-vrm.module.min.js"
+  }
+}
+</script>
+</head>
+<body>
+<div id="app">
+  <main id="stageWrap" class="checker">
+    <canvas id="stage" aria-label="Avatar stage"></canvas>
+    <video id="camPreview" playsinline muted hidden></video>
+    <div id="toast" role="status" aria-live="polite" hidden></div>
+    <div id="hud"><span id="fps">– fps</span><span id="trackState">camera off</span><span id="fastBadge" hidden>fast mode</span><span id="recBadge" hidden>● REC</span></div>
+  </main>
+
+  <aside id="panel" aria-label="Controls">
+    <header class="brand">
+      <img src="icons/icon-192.png" alt="" width="36" height="36">
+      <div><h1>CCN VTube</h1><p class="sub">Your avatar, following your face</p></div>
+    </header>
+
+    <section>
+      <h2>1. Avatar</h2>
+      <div class="seg" role="radiogroup" aria-label="Avatar kind">
+        <button data-mode="3d" class="on">3D</button>
+        <button data-mode="2d">2D</button>
+      </div>
+      <div id="opts3d">
+        <label class="file">Load my VRM model (.vrm)<input type="file" id="vrmFile" accept=".vrm,.glb"></label>
+        <p class="small" id="vrmName">Using the built-in CCN sample avatar.</p>
+        <button id="useSample3d" class="ghost">Use the built-in sample</button>
+      </div>
+      <div id="opts2d" hidden>
+        <div class="seg small-seg" role="radiogroup" aria-label="2D avatar source">
+          <button data-src2d="builtin" class="on">Built-in</button>
+          <button data-src2d="layers">My artwork</button>
+        </div>
+        <div id="layersBox" hidden>
+          <p class="small">Transparent PNGs, all exported at the same size from your drawing app. Only the base is required.</p>
+          <label class="file">Base (body and face)<input type="file" data-layer="base" accept="image/*"></label>
+          <label class="file">Eyes open<input type="file" data-layer="eyesOpen" accept="image/*"></label>
+          <label class="file">Eyes closed<input type="file" data-layer="eyesClosed" accept="image/*"></label>
+          <label class="file">Mouth closed<input type="file" data-layer="mouthClosed" accept="image/*"></label>
+          <label class="file">Mouth half open<input type="file" data-layer="mouthHalf" accept="image/*"></label>
+          <label class="file">Mouth open<input type="file" data-layer="mouthOpen" accept="image/*"></label>
+          <p class="small" id="layerList"></p>
+          <button id="clearLayers" class="ghost">Forget my artwork</button>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>2. Tracking and voice</h2>
+      <div class="row">
+        <button id="camBtn" class="primary">Start camera</button>
+        <button id="micBtn">Microphone off</button>
+      </div>
+      <label class="check"><input type="checkbox" id="mirror" checked> Mirror (the avatar moves as your reflection does)</label>
+      <label class="check"><input type="checkbox" id="showCam"> Show my camera in the corner</label>
+      <label class="check"><input type="checkbox" id="demo"> Demo motion (no camera needed)</label>
+      <label>Microphone sensitivity <input type="range" id="micGain" min="0.5" max="6" step="0.1" value="2.5"></label>
+      <div class="meter" aria-hidden="true"><i id="micMeter"></i></div>
+    </section>
+
+    <section>
+      <h2>3. Expressions <span class="small">(keys 1–6)</span></h2>
+      <div class="grid3" id="exprButtons">
+        <button data-expr="neutral" class="on">1 Neutral</button>
+        <button data-expr="happy">2 Happy</button>
+        <button data-expr="angry">3 Angry</button>
+        <button data-expr="sad">4 Sad</button>
+        <button data-expr="surprised">5 Surprised</button>
+        <button data-expr="relaxed">6 Relaxed</button>
+      </div>
+      <label class="check"><input type="checkbox" id="sparkles"> Star sparkles (key P)</label>
+    </section>
+
+    <section>
+      <h2>4. Scene and framing</h2>
+      <label>Background (key B)
+        <select id="bg">
+          <option value="transparent">Transparent (OBS browser source)</option>
+          <option value="green">Green screen</option>
+          <option value="blue">Blue screen</option>
+          <option value="dusk">Dusk</option>
+          <option value="studio">Studio</option>
+          <option value="night">Starry night</option>
+        </select>
+      </label>
+      <label>Zoom <input type="range" id="zoom" min="0.6" max="1.8" step="0.01" value="1"></label>
+      <label>Height <input type="range" id="height" min="-0.5" max="0.5" step="0.01" value="0"></label>
+    </section>
+
+    <section>
+      <h2>5. Streaming and recording</h2>
+      <div class="row">
+        <button id="obsBtn" class="primary">Open the OBS view</button>
+        <button id="copyObs">Copy its address</button>
+      </div>
+      <p class="small">The OBS view shows the avatar alone. Opened from here, it takes over the camera, and this window becomes its remote control: expressions, scene and avatar chosen here appear there. See the OBS guide in <code>docs/obs.md</code>.</p>
+      <div class="row">
+        <button id="recBtn">● Record a clip (key R)</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>6. Performance</h2>
+      <label>Fast mode
+        <select id="fastMode">
+          <option value="auto">Automatic (switches on when the frame rate drops)</option>
+          <option value="on">Always on</option>
+          <option value="off">Off</option>
+        </select>
+      </label>
+      <button id="installBtn" hidden>Install CCN VTube</button>
+    </section>
+
+    <footer>
+      <p class="small">Everything runs on this device: no camera image, sound or model leaves it.</p>
+      <p class="small">Updated <span id="updated">28 November 2026, 23:30</span></p>
+      <p class="small">© Computational Classnotes · CC BY-NC-SA 4.0</p>
+    </footer>
+  </aside>
+</div>
+<script type="module" src="src/app.js"></script>
+</body>
+</html>
