@@ -1,5 +1,6 @@
 // CCN VTube · 2D renderer: the built-in drawn character, or a layered rig from the user's own artwork
 // © Computational Classnotes · CC BY-NC-SA 4.0
+import { smileToHappy } from './tracker.js';
 
 export const LAYERS = ['base', 'eyesOpen', 'eyesClosed', 'mouthClosed', 'mouthHalf', 'mouthOpen'];
 
@@ -47,7 +48,7 @@ export class Renderer2D {
     const S = Math.min(canvas.width, canvas.height) / 420 * this.zoom;
     const cx = canvas.width / 2, base = canvas.height * (0.62 - this.height * 0.5);
     const breathe = Math.sin(this.t * 2.2) * 2 * S;
-    const happy = Math.max(expr.happy || 0, p.smile * 0.8), angry = expr.angry || 0, sad = expr.sad || 0;
+    const happy = Math.max(expr.happy || 0, smileToHappy(p.smile)), angry = expr.angry || 0, sad = expr.sad || 0;
     const surprised = expr.surprised || 0, relaxed = expr.relaxed || 0;
     const tx = p.yaw * 26 * S, ty = p.pitch * 22 * S;
 

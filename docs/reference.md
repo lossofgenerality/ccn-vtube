@@ -1,6 +1,6 @@
 # CCN VTube: reference of every function
 
-*CCNV 1.0a4 · Updated 29 November 2026, 02:45*
+*CCNV 1.0a5 · Updated 29 November 2026, 08:30*
 *By Dara O Shayda and Hikari Noor Hoshino (星野ヌール) · AI System Programming Laboratory*
 
 1. **What this document is.** Every function, method, event handler and message of CCN VTube, file by file, with what it takes, what it gives back, what it changes, and who calls it. Angles are in radians and times in seconds unless a name says `Ms`. "Pose" and "expression weights" are defined once in section 2 and used throughout.
@@ -27,15 +27,15 @@
 
    3.1. **`MODEL_URL`** (constant): the address of Google's `face_landmarker.task` (float16). Kept by the service worker after the first download.
 
-   3.2. **`BLINK_OPEN`, `BLINK_SHUT`** (constants, 0.22 and 0.5): the working range of MediaPipe's blink score. Below the first the eye counts as open, above the second as shut.
+   3.2. **`class BlinkCalibrator`**: eye closure calibrated to each face while it is tracked (CCNV 1.0a5, replacing the fixed thresholds of 1.0a2–1.0a4, which made some faces squint at rest and flicker).
 
-   3.3. **`eyeClosure(v)`** → number 0 … 1.
+      3.2.1. Fields: `floor` (each eye's resting score) and `ceil` (each eye's shut score), starting at 0.15 and 0.6.
 
-      3.3.1. Takes a raw MediaPipe `eyeBlinkLeft` or `eyeBlinkRight` score `v` (0 … 1).
+      3.2.2. **`closure(i, v, dt)`** → 0 … 1 for eye `i` (0 left, 1 right) from its raw score `v`. The floor follows lower scores quickly (k = 4) and rises only slowly (k = 0.05, about 20 s); the ceiling follows higher scores quickly (k = 10) and sinks only slowly (k = 0.017, about 60 s); the floor is kept within 0.01 … 0.5 and the ceiling at least 0.25 above it. The eye begins to close one third of the way from floor to ceiling, and is shut at nine-tenths, with a smooth step between: the trembling of the score at rest never reaches the avatar.
 
-      3.3.2. Maps `BLINK_OPEN … BLINK_SHUT` onto 0 … 1 with a smooth step (3x² − 2x³), clamped. Needed because a shut eye seldom scores above about 0.6 (the fix of 29 November 2026, 00:25).
+      3.2.3. **`update(l, r, dt)`** → `[left, right]`. When the two closures differ by less than 0.25 they are drawn to their mean (no stray half-winks); from 0.6 apart each eye keeps its own (a real wink).
 
-      3.3.3. Called by `poseFromResult`.
+   3.3. **`class OneEuro`** (internal): the One Euro filter (Casiez, Roussel and Vogel, 2012). **`filter(v, dt)`** → the smoothed value: the cut-off frequency is `minCutoff` plus `beta` times the smoothed speed of change, so a still value is smoothed hard and a moving one followed quickly. **`alpha(cutoff, dt)`** (static) → the smoothing fraction for a cut-off frequency.
 
    3.4. **`neutralPose()`** → a new pose with every number 0 and `tracked` false. Called by `poseFromResult`, `demoPose`, the frame loop (idle), and at start-up.
 
@@ -47,27 +47,29 @@
 
       3.5.3. Mouth: `aa` from `jawOpen` without funnel or pucker; `oh` from jaw with funnel; `ou` from pucker with the jaw closed; `ee` from mouth stretch and smile with the jaw closed; `ih` from jaw with smile. Each clamped to 0 … 1.
 
-      3.5.4. Brows from `browInnerUp`, `browOuterUp*` and `browDown*`; gaze from the eight `eyeLook*` scores; blinks through `eyeClosure`.
+      3.5.4. Brows from `browInnerUp`, `browOuterUp*` and `browDown*`; gaze from the eight `eyeLook*` scores; the blinks are left as raw scores, for `FaceTracker` to calibrate (it needs the passing of time).
 
       3.5.5. The result is in the camera's own sense (not mirrored, not smoothed). Called by `FaceTracker.update`.
 
    3.6. **`mirrorPose(p)`** → a new pose in which `yaw`, `roll` and `gazeX` change sign and the two blinks change places, so that the avatar moves as the user's reflection would. Called by the frame loop when **Mirror** is ticked.
 
-   3.7. **`smoothPose(cur, target, dt)`** → a new pose moved from `cur` towards `target`.
+   3.7. **Smoothing.**
 
-      3.7.1. Exponential smoothing independent of frame rate: the fraction moved is 1 − e^(−k·dt), with k = 16 for head and gaze, and k = 28 for eyes, mouth and brows (quicker, so blinks and speech are not lost).
+      3.7.1. **`class PoseFilter`**: one One Euro filter per channel of the pose. **`new PoseFilter(steady)`** and **`setSteadiness(steady)`**: `steady` 0 … 1 (the **Steadiness** slider, default 0.5) lowers every minimum cut-off by up to 80 %. Base settings (minimum cut-off in Hz, beta): head 1.6, 0.6; gaze 1.2, 0.4; blinks 8, 4 (blinks must stay quick); mouth, smile and brows 3.5, 2. **`apply(p, dt)`** → the filtered pose; then a dead zone: mouth shapes and brows below 0.06 count as 0, so a resting mouth and brows stay still.
 
-      3.7.2. `tracked` is taken from `target`. Called once per frame by the frame loop.
+      3.7.2. **`smoothPose(cur, target, dt)`** → a new pose eased from `cur` towards `target` (k = 16 for head and gaze, 28 for the face); used by the frame loop to pass gently between sources (camera, demo, the other window, idle).
+
+      3.7.3. **`smileToHappy(smile)`** → how much a tracked smile counts as the Happy expression: 0 up to a smile score of 0.55 (a resting mouth often scores 0.2 … 0.4), rising with a smooth step to 0.6 at 0.9. Before CCNV 1.0a5, 70 to 80 % of every smile score became Happy; VRoid models close their eyes and change the whole face for Happy, so a trembling resting smile made the face squeeze and rattle.
 
    3.8. **`class FaceTracker`**: the camera and the Face Landmarker.
 
-      3.8.1. **`new FaceTracker(videoEl)`**: keeps the given `<video>` element (made inline and muted) for the camera picture. Fields: `landmarker`, `stream`, `running`, `raw` (last pose), `halfRate` (set by fast mode).
+      3.8.1. **`new FaceTracker(videoEl)`**: keeps the given `<video>` element (made inline and muted) for the camera picture. Fields: `landmarker`, `stream`, `running`, `raw` (last pose), `halfRate` (set by fast mode), `blinks` (a `BlinkCalibrator`), `filter` (a `PoseFilter`).
 
       3.8.2. **`async start()`**: asks for the camera (640 × 480, 30 frames a second, the front camera); plays it into the video element; on first use loads the vendored MediaPipe WebAssembly and creates the Face Landmarker (VIDEO mode, one face, blendshapes and matrices on), first on the GPU, then on the CPU if the GPU is refused. If the model cannot be downloaded, it stops the camera and throws an error saying that an internet connection is needed the first time. Throws the browser's own error (for example `NotAllowedError`) when the camera is refused. Called by `startCamera` in `app.js`.
 
       3.8.3. **`stop()`**: stops every camera track, clears the video and the last pose, and sets `running` to false. Called by the camera button, by the OBS button, and by `start` on failure.
 
-      3.8.4. **`update(nowMs)`** → the latest raw pose, or `null`. Does nothing until the camera is running and the video has a frame; in fast mode it detects on every second call only; it skips frames the camera has not yet replaced; otherwise it runs `detectForVideo` and `poseFromResult`. A detection error is logged and the previous pose kept. Called by the frame loop.
+      3.8.4. **`update(nowMs)`** → the latest raw pose, or `null`. Does nothing until the camera is running and the video has a frame; in fast mode it detects on every second call only; it skips frames the camera has not yet replaced; otherwise it runs `detectForVideo` and `poseFromResult`, calibrates the blinks with `blinks.update` and smooths the pose with `filter.apply`, using the time since the previous detection. A detection error is logged and the previous pose kept. Called by the frame loop.
 
    3.9. **`demoPose(t)`** → a pose made from sines of the time `t`: slow head movement, a blink every 3.7 s, speech in bursts, smiles, brows and gaze. Used by **Demo motion**, by `?demo=1`, and by every development test.
 
@@ -125,7 +127,7 @@
 
       5.10.1. Bones (normalised): head 60 % of the pose's angles, neck 30 %, spine 12 % of the turn with breathing, chest breathing; upper arms lowered 1.2 rad to the sides, forearms slightly bent.
 
-      5.10.2. Expressions: `blinkLeft`, `blinkRight`, `aa`, `ih`, `ou`, `ee`, `oh`; `happy` is the larger of the chosen weight and 70 % of the smile; `angry`, `sad`, `surprised`, `relaxed` from the weights. Names a model lacks are ignored by three-vrm.
+      5.10.2. Expressions: `aa`, `ih`, `ou`, `ee`, `oh`; `happy` is the larger of the chosen weight and `smileToHappy(smile)`; `blinkLeft` and `blinkRight` are reduced as Happy grows (to nothing at two-thirds), because a VRoid model's Happy already closes the eyes and a blink on top squeezes them and distorts the face; `angry`, `sad`, `surprised`, `relaxed` from the weights. Names a model lacks are ignored by three-vrm.
 
       5.10.3. Gaze: look-at yaw `gazeX` × 20° and pitch `gazeY` × 15°. Then `vrm.update(dt)` (spring bones, constraints, expressions).
 
@@ -133,7 +135,7 @@
 
       5.11.1. Head 70 % of the angles, neck 25 %, body 10 % of the turn and 8 % of the tilt, breathing.
 
-      5.11.2. Each eye's height shrinks with the larger of its blink, happiness (55 %) and relaxation (50 %), never below 8 %; surprise widens it. Irises follow the gaze. Brows rise with `browUp` and surprise, fall with `browDown` and anger, and tilt for anger (inner ends down) and sadness (inner ends up).
+      5.11.2. Happiness is the larger of the chosen weight and `smileToHappy(smile)`. Each eye's height shrinks with the larger of its blink, happiness (55 %) and relaxation (50 %), never below 8 %; surprise widens it. Irises follow the gaze. Brows rise with `browUp` and surprise, fall with `browDown` and anger, and tilt for anger (inner ends down) and sadness (inner ends up).
 
       5.11.3. The mouth opens with `aa`, `oh`, `ih` and surprise, widens with `ee` and happiness, narrows with `ou` and `oh`; when shut, a smile line shows instead, turned down for sadness or anger. Cheeks redden with happiness.
 
@@ -171,7 +173,7 @@
 
 7. **`src/store.js`: what is kept on the device.**
 
-   7.1. **`DEFAULTS`** (constant): `mode` `3d`, `src2d` `builtin`, `bg` `transparent`, `mirror` true, `showCam` false, `demo` false, `micGain` 2.5, `zoom` 1, `height` 0, `fast` `auto`, `sparkles` false.
+   7.1. **`DEFAULTS`** (constant): `mode` `3d`, `src2d` `builtin`, `bg` `transparent`, `mirror` true, `showCam` false, `demo` false, `micGain` 2.5, `steady` 0.5, `zoom` 1, `height` 0, `fast` `auto`, `sparkles` false.
 
    7.2. **`loadSettings()`** → the settings from localStorage (key `ccn-vtube-settings`) laid over `DEFAULTS`; the defaults alone if storage is unreadable.
 
@@ -225,7 +227,7 @@
 
    8.14. **`reflect()`**: brings every control into line with the settings: the 2D/3D and built-in/artwork buttons, the sections shown, the boxes, sliders and lists, the camera preview, the checkerboard behind a transparent stage, and the chosen expression.
 
-   8.15. **Control handlers.** 2D/3D: sets `mode`. Built-in/My artwork: sets `src2d`. Expression buttons: `setExpr`. Mirror, camera preview, demo, sparkles: their settings. Sensitivity, zoom, height: their settings (sensitivity also sets the microphone's gain). Background: `bg`. Fast mode: `fast`, then `setFast`. **Load my VRM model**: `loadVRMBuffer` with keeping, then 3D. **Use the built-in sample**: `unloadVRM`, forgets the stored model, tells the OBS view. Each artwork input: decodes the image, `setLayer`, stores it, tells the OBS view. **Forget my artwork**: removes and forgets every layer.
+   8.15. **Control handlers.** 2D/3D: sets `mode`. Built-in/My artwork: sets `src2d`. Expression buttons: `setExpr`. Mirror, camera preview, demo, sparkles: their settings. Steadiness, sensitivity, zoom, height: their settings (steadiness also sets the tracker's `PoseFilter`, sensitivity the microphone's gain). Background: `bg`. Fast mode: `fast`, then `setFast`. **Load my VRM model**: `loadVRMBuffer` with keeping, then 3D. **Use the built-in sample**: `unloadVRM`, forgets the stored model, tells the OBS view. Each artwork input: decodes the image, `setLayer`, stores it, tells the OBS view. **Forget my artwork**: removes and forgets every layer.
 
    8.16. **`setExpr(e)`**: chooses an expression, marks its button, and sends it to the other window (message `expr`).
 
@@ -257,7 +259,7 @@
 
 9. **`sw.js`: the service worker.**
 
-   9.1. **`CACHE`**: the cache's name, changed with each release (`ccn-vtube-2026-11-29T0245`), so a new release replaces the old files. **`SHELL`**: the app's files kept for offline use.
+   9.1. **`CACHE`**: the cache's name, changed with each release (`ccn-vtube-2026-11-29T0830`), so a new release replaces the old files. **`SHELL`**: the app's files kept for offline use.
 
    9.2. **`install`**: stores every file in `SHELL`, then takes over at once.
 
@@ -267,7 +269,7 @@
 
 10. **`index.html` and `src/style.css`.** The page holds the stage (the canvas, the camera preview, the message line and the corner badges) and the six-section control panel, which includes, under 3D, **Find a VRM character**: plain links to VRoid Hub, Booth (searched for VRM) and VRoid Studio, opening in new tabs, with no code of their own (CCNV 1.0a4); the import map names `three`, `three/addons/` and `@pixiv/three-vrm` in `vendor/`. The style sheet sets the dark CCN colours, the stage above the panel on screens narrower than 760 pixels, and the OBS view's transparent page with the panel hidden.
 
-11. **Test hooks.** `?demo=1` gives motion without a camera. `window.__vtube` shows the state of the last frame. `poseFromResult`, `mirrorPose` and `eyeClosure` may be imported from `src/tracker.js` in the browser's console to check the calculations; for example a turn of 0.3 rad gives `yaw` 0.300, and −0.300 mirrored.
+11. **Test hooks.** `?demo=1` gives motion without a camera. `window.__vtube` shows the state of the last frame. `poseFromResult`, `mirrorPose`, `BlinkCalibrator`, `PoseFilter` and `smileToHappy` may be imported from `src/tracker.js` in the browser's console to check the calculations; for example a turn of 0.3 rad gives `yaw` 0.300, and −0.300 mirrored.
 
 ---
 © Computational Classnotes · CC BY-NC-SA 4.0

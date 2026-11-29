@@ -9,12 +9,49 @@ export const MODEL_URL =
 
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 
-/** MediaPipe's blink score seldom passes about 0.6 even with the eye shut, and sits near 0.1–0.2 when open:
- *  this maps that working range onto 0 (open) … 1 (closed), with a smooth step. */
-export const BLINK_OPEN = 0.22, BLINK_SHUT = 0.5;
-export function eyeClosure(v) {
-  const x = Math.max(0, Math.min(1, (v - BLINK_OPEN) / (BLINK_SHUT - BLINK_OPEN)));
-  return x * x * (3 - 2 * x);
+/** Eye closure, calibrated to each face as it is tracked.
+ *  MediaPipe's blink score differs from face to face, camera to camera and light to light: open eyes may rest
+ *  anywhere from about 0.05 to 0.4, and shut eyes reach anywhere from about 0.5 to 0.95. A fixed threshold
+ *  (CCNV 1.0a2–1.0a4) made some faces squint at rest and flicker. Here each eye keeps two levels:
+ *  - its resting level (the floor), which follows lower scores quickly and rises only slowly (about 20 s);
+ *  - its shut level (the ceiling), which follows higher scores quickly and sinks only slowly (about 60 s).
+ *  An eye begins to close a third of the way from floor to ceiling, and is shut at nine-tenths of the way,
+ *  so the small trembling of the score at rest never reaches the avatar. Two eyes that differ only a little
+ *  are drawn together (no stray half-winks); a real wink is kept. */
+export class BlinkCalibrator {
+  constructor() { this.floor = [0.15, 0.15]; this.ceil = [0.6, 0.6]; }
+  closure(i, v, dt) {
+    const f = this.floor, c = this.ceil, k = (rate) => 1 - Math.exp(-dt * rate);
+    f[i] += (v - f[i]) * (v < f[i] ? k(4) : k(0.05));
+    c[i] += (v - c[i]) * (v > c[i] ? k(10) : k(0.017));
+    f[i] = Math.max(0.01, Math.min(0.5, f[i]));
+    c[i] = Math.max(f[i] + 0.25, Math.min(1, c[i]));
+    const span = c[i] - f[i];
+    const x = Math.max(0, Math.min(1, (v - f[i] - span / 3) / (span * (0.9 - 1 / 3))));
+    return x * x * (3 - 2 * x);
+  }
+  /** Raw left and right scores → closures 0 (open) … 1 (shut). */
+  update(l, r, dt) {
+    let a = this.closure(0, l, dt), b = this.closure(1, r, dt);
+    const w = Math.max(0, Math.min(1, (Math.abs(a - b) - 0.25) / 0.35)); // 0: draw together … 1: a real wink
+    const m = (a + b) / 2;
+    return [m + (a - m) * w, m + (b - m) * w];
+  }
+}
+
+/** The One Euro filter (Casiez, Roussel and Vogel, 2012): smooths hard when a value is still, and follows
+ *  quickly when it moves, so trembling is removed without making the avatar slow. */
+class OneEuro {
+  constructor(minCutoff, beta) { this.minCutoff = minCutoff; this.beta = beta; this.x = null; this.dx = 0; }
+  static alpha(cutoff, dt) { const tau = 1 / (2 * Math.PI * cutoff); return 1 / (1 + tau / dt); }
+  filter(v, dt) {
+    if (this.x === null) { this.x = v; return v; }
+    const dv = (v - this.x) / dt;
+    this.dx += (dv - this.dx) * OneEuro.alpha(1, dt);
+    const cutoff = this.minCutoff + this.beta * Math.abs(this.dx);
+    this.x += (v - this.x) * OneEuro.alpha(cutoff, dt);
+    return this.x;
+  }
 }
 
 /** The common pose every renderer reads. Angles are in radians. */
@@ -39,7 +76,7 @@ export function poseFromResult(result) {
   }
   const g = (k) => b[k] || 0;
   // "Left" and "Right" are the subject's own left and right.
-  p.blinkL = eyeClosure(g('eyeBlinkLeft')); p.blinkR = eyeClosure(g('eyeBlinkRight'));
+  p.blinkL = g('eyeBlinkLeft'); p.blinkR = g('eyeBlinkRight'); // raw scores; FaceTracker calibrates them
   const jaw = g('jawOpen'), funnel = g('mouthFunnel'), pucker = g('mouthPucker');
   const smile = (g('mouthSmileLeft') + g('mouthSmileRight')) / 2;
   const stretch = (g('mouthStretchLeft') + g('mouthStretchRight')) / 2;
@@ -64,14 +101,46 @@ export function mirrorPose(p) {
   return q;
 }
 
-/** Frame-rate-independent smoothing towards a target pose. */
+const HEAD = ['yaw', 'pitch', 'roll'], GAZE = ['gazeX', 'gazeY'];
+const FACE = ['blinkL', 'blinkR', 'aa', 'ih', 'ou', 'ee', 'oh', 'smile', 'browUp', 'browDown'];
+
+/** Smooths the pose channel by channel with One Euro filters. `steady` (0 … 1, the Steadiness slider)
+ *  trades calm for quickness: higher removes more trembling, lower follows faster. */
+export class PoseFilter {
+  constructor(steady = 0.5) { this.f = {}; this.setSteadiness(steady); }
+  setSteadiness(s) {
+    this.steady = s;
+    const m = 1 - 0.8 * s; // minimum cut-off falls as steadiness rises
+    const make = (minCutoff, beta) => new OneEuro(minCutoff * m, beta);
+    for (const k of HEAD) this.f[k] = make(1.6, 0.6);
+    for (const k of GAZE) this.f[k] = make(1.2, 0.4);
+    for (const k of FACE) this.f[k] = make(k.startsWith('blink') ? 8 : 3.5, k.startsWith('blink') ? 4 : 2);
+  }
+  apply(p, dt) {
+    const out = { ...p };
+    dt = Math.max(1 / 240, dt);
+    for (const k of [...HEAD, ...GAZE, ...FACE]) out[k] = this.f[k].filter(p[k], dt);
+    // tiny values are noise: a dead zone keeps a resting mouth and brows still
+    for (const k of ['aa', 'ih', 'ou', 'ee', 'oh', 'browUp', 'browDown']) out[k] = out[k] < 0.06 ? 0 : (out[k] - 0.06) / 0.94;
+    return out;
+  }
+}
+
+/** Frame-rate-independent easing towards a target pose (used between sources, and when idle). */
 export function smoothPose(cur, target, dt) {
   const kRot = 1 - Math.exp(-dt * 16), kFace = 1 - Math.exp(-dt * 28);
   const out = { ...cur, tracked: target.tracked };
-  for (const k of ['yaw', 'pitch', 'roll', 'gazeX', 'gazeY']) out[k] = cur[k] + (target[k] - cur[k]) * kRot;
-  for (const k of ['blinkL', 'blinkR', 'aa', 'ih', 'ou', 'ee', 'oh', 'smile', 'browUp', 'browDown'])
-    out[k] = cur[k] + (target[k] - cur[k]) * kFace;
+  for (const k of [...HEAD, ...GAZE]) out[k] = cur[k] + (target[k] - cur[k]) * kRot;
+  for (const k of FACE) out[k] = cur[k] + (target[k] - cur[k]) * kFace;
   return out;
+}
+
+/** How much a tracked smile should count as the Happy expression: none at all for an ordinary resting or
+ *  slight smile (a resting mouth often scores 0.2–0.4), growing only for a broad smile. VRoid models close
+ *  their eyes and change the whole face for Happy, so a trembling smile score made the face squeeze and rattle. */
+export function smileToHappy(smile) {
+  const x = Math.max(0, Math.min(1, (smile - 0.55) / 0.35));
+  return x * x * (3 - 2 * x) * 0.6;
 }
 
 export class FaceTracker {
@@ -80,6 +149,7 @@ export class FaceTracker {
     this.video.playsInline = true; this.video.muted = true;
     this.landmarker = null; this.stream = null; this.running = false;
     this.lastTime = -1; this.raw = null; this.frame = 0; this.halfRate = false;
+    this.blinks = new BlinkCalibrator(); this.filter = new PoseFilter(0.5); this.lastMs = 0;
   }
   async start() {
     this.stream = await navigator.mediaDevices.getUserMedia({
@@ -113,8 +183,12 @@ export class FaceTracker {
     if (this.halfRate && this.frame % 2) return this.raw;
     if (this.video.currentTime === this.lastTime) return this.raw;
     this.lastTime = this.video.currentTime;
-    try { this.raw = poseFromResult(this.landmarker.detectForVideo(this.video, nowMs)); }
-    catch (e) { console.warn(e); }
+    try {
+      const p = poseFromResult(this.landmarker.detectForVideo(this.video, nowMs));
+      const dt = this.lastMs ? Math.min(0.2, (nowMs - this.lastMs) / 1000) : 1 / 30; this.lastMs = nowMs;
+      if (p) { [p.blinkL, p.blinkR] = this.blinks.update(p.blinkL, p.blinkR, dt); this.raw = this.filter.apply(p, dt); }
+      else this.raw = null;
+    } catch (e) { console.warn(e); }
     return this.raw;
   }
 }

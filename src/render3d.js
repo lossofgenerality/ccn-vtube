@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+import { smileToHappy } from './tracker.js';
 
 const EXPRESSIONS = ['happy', 'angry', 'sad', 'surprised', 'relaxed'];
 
@@ -150,8 +151,10 @@ export class Renderer3D {
     set('leftLowerArm', 0, -0.2, 0); set('rightLowerArm', 0, 0.2, 0);
     const em = this.vrm.expressionManager;
     if (em) {
-      const happy = Math.max(expr.happy || 0, p.smile * 0.7);
-      em.setValue('blinkLeft', p.blinkL); em.setValue('blinkRight', p.blinkR);
+      const happy = Math.max(expr.happy || 0, smileToHappy(p.smile));
+      // VRoid's Happy already closes the eyes: blinking on top of it would squeeze them shut and distort the face
+      const open = 1 - Math.min(1, happy * 1.5);
+      em.setValue('blinkLeft', p.blinkL * open); em.setValue('blinkRight', p.blinkR * open);
       em.setValue('aa', p.aa); em.setValue('ih', p.ih); em.setValue('ou', p.ou); em.setValue('ee', p.ee); em.setValue('oh', p.oh);
       em.setValue('happy', happy);
       for (const e of EXPRESSIONS) if (e !== 'happy') em.setValue(e, expr[e] || 0);
@@ -165,7 +168,7 @@ export class Renderer3D {
     s.neck.rotation.set(p.pitch * 0.25, p.yaw * 0.25, p.roll * 0.25);
     s.body.rotation.set(0, p.yaw * 0.1, p.roll * 0.08);
     s.body.position.y = breathe * 0.4;
-    const angry = expr.angry || 0, sad = expr.sad || 0, surprised = expr.surprised || 0, happy = Math.max(expr.happy || 0, p.smile * 0.8);
+    const angry = expr.angry || 0, sad = expr.sad || 0, surprised = expr.surprised || 0, happy = Math.max(expr.happy || 0, smileToHappy(p.smile));
     const relaxed = expr.relaxed || 0;
     for (const e of s.eyes) {
       const blink = e.side < 0 ? p.blinkR : p.blinkL; // the avatar's right eye is on the viewer's left

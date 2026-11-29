@@ -18,6 +18,7 @@ if (OBS) { document.documentElement.classList.add('obs'); document.body.classLis
 const stage = $('stage'), sctx = stage.getContext('2d');
 const tracker = new FaceTracker($('camPreview'));
 const mic = new MicLipSync(); mic.gain = s.micGain;
+tracker.filter.setSteadiness(s.steady);
 const r3 = new Renderer3D(), r2 = new Renderer2D();
 r2.source = s.src2d;
 const chan = 'BroadcastChannel' in window ? new BroadcastChannel('ccn-vtube') : null;
@@ -134,7 +135,7 @@ function reflect() {
   document.querySelectorAll('[data-src2d]').forEach((b) => b.classList.toggle('on', b.dataset.src2d === s.src2d));
   $('opts3d').hidden = s.mode !== '3d'; $('opts2d').hidden = s.mode !== '2d'; $('layersBox').hidden = s.src2d !== 'layers';
   $('mirror').checked = s.mirror; $('showCam').checked = s.showCam; $('demo').checked = s.demo; $('sparkles').checked = s.sparkles;
-  $('micGain').value = s.micGain; $('zoom').value = s.zoom; $('height').value = s.height; $('bg').value = s.bg; $('fastMode').value = s.fast;
+  $('micGain').value = s.micGain; $('steady').value = s.steady; $('zoom').value = s.zoom; $('height').value = s.height; $('bg').value = s.bg; $('fastMode').value = s.fast;
   $('camPreview').hidden = !(s.showCam && tracker.running);
   $('stageWrap').classList.toggle('checker', s.bg === 'transparent' && !OBS);
   document.querySelectorAll('[data-expr]').forEach((b) => b.classList.toggle('on', b.dataset.expr === exprTarget));
@@ -144,7 +145,7 @@ document.querySelectorAll('[data-src2d]').forEach((b) => b.onclick = () => { s.s
 document.querySelectorAll('[data-expr]').forEach((b) => b.onclick = () => setExpr(b.dataset.expr));
 function setExpr(e) { exprTarget = e; reflect(); if (chan) chan.postMessage({ type: 'expr', e }); }
 for (const id of ['mirror', 'showCam', 'demo', 'sparkles']) $(id).onchange = () => { s[id] = $(id).checked; persist(); reflect(); };
-for (const id of ['micGain', 'zoom', 'height']) $(id).oninput = () => { s[id] = parseFloat($(id).value); mic.gain = s.micGain; persist(); };
+for (const id of ['micGain', 'zoom', 'height', 'steady']) $(id).oninput = () => { s[id] = parseFloat($(id).value); mic.gain = s.micGain; tracker.filter.setSteadiness(s.steady); persist(); };
 $('bg').onchange = () => { s.bg = $('bg').value; persist(); reflect(); };
 $('fastMode').onchange = () => { s.fast = $('fastMode').value; persist(); setFast(s.fast === 'on' || (s.fast === 'auto' && (autoFast || coarse))); };
 
