@@ -26,16 +26,6 @@
 
    3.4. On Windows, a camera can usually be used by one program at a time: close the camera in the main CCN VTube window first.
 
-6. **A voice effect on a stream** (from CCNV 1.0a11). OBS normally takes your voice straight from the microphone, so it would not hear the effect. To stream the changed voice:
-
-   6.1. choose the effect, switch the microphone on, and tick **Play my changed voice**; wear headphones;
-
-   6.2. in OBS, mute or remove your usual microphone source, and capture the page's sound instead: with a **Browser Source** (way three), tick **Control audio via OBS**; with **Window Capture** (way two), add **Application Audio Capture** (Windows) or **macOS Screen Capture** with audio (macOS 13 and later), and choose the browser;
-
-   6.3. the changed voice is a few hundredths of a second behind your mouth; if the lips look early, add the same delay to the video in OBS (Advanced Audio Properties, Sync Offset).
-
-   Recorded clips (key R) always carry the changed voice when an effect is on.
-
 4. **Keys** (also in the OBS view): 1 Neutral, 2 Happy, 3 Angry, 4 Sad, 5 Surprised, 6 Relaxed; P star sparkles; B next background; R start or stop recording.
 
 5. **Good results.**
@@ -51,6 +41,16 @@
    5.6. If something still misbehaves, press **Record tracking data** (section 8), repeat the movement for 15 seconds, and send the file it saves: numbers only, never a picture.
 
    5.5. If the avatar trembles, raise **Steadiness**; if it lags behind you, lower it. The eyes calibrate themselves to your face in the first few seconds: look at the camera with your eyes open, head level, and blink once or twice.
+
+6. **A voice effect on a stream** (from CCNV 1.0a11). OBS normally takes your voice straight from the microphone, so it would not hear the effect. To stream the changed voice:
+
+   6.1. choose the effect, switch the microphone on, and tick **Play my changed voice**; wear headphones;
+
+   6.2. in OBS, mute or remove your usual microphone source, and capture the page's sound instead: with a **Browser Source** (way three), tick **Control audio via OBS**; with **Window Capture** (way two), add **Application Audio Capture** (Windows) or **macOS Screen Capture** with audio (macOS 13 and later), and choose the browser;
+
+   6.3. the changed voice is a few hundredths of a second behind your mouth; if the lips look early, add the same delay to the video in OBS (Advanced Audio Properties, Sync Offset).
+
+   Recorded clips (key R) always carry the changed voice when an effect is on.
 
 ---
 © Computational Classnotes · CC BY-NC-SA 4.0
