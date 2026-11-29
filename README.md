@@ -35,6 +35,8 @@
 
    4.5. **[docs/reference.md](docs/reference.md)** ([PDF](docs/reference.pdf)): every function, method, handler and message, file by file.
 
+   4.5a. **[docs/the-bugz.md](docs/the-bugz.md)** ([PDF](docs/the-bugz.pdf)): **The Bugz**, the log of every bug: what was seen, its cause, its fix, how the fix was checked, and the lesson.
+
    4.6. Each document is also kept as a PDF beside it in `docs/`.
 
    4.7. [branding/README.md](branding/README.md): the CCNV logo, wordmark and icons.
