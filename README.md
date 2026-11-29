@@ -1,6 +1,6 @@
 # CCN VTube
 
-*CCNV 1.0a9 · Updated 29 November 2026, 14:45 · By Dara O Shayda and Hikari Noor Hoshino (星野ヌール)*
+*CCNV 1.0a9 · Updated 29 November 2026, 14:28 · By Dara O Shayda and Hikari Noor Hoshino (星野ヌール)*
 *AI System Programming Laboratory*
 
 1. **How it is delivered.** CCN VTube is one installable web app, served from GitHub Pages: it installs on Windows, macOS, Linux, ChromeOS, iPhone, iPad and Android with its own icon and window, works offline after the first visit, and updates itself at its next start. No store build is made unless the owner says so (`common/app-delivery.md` in GitHub ccn-hoshino-and-colleagues). How to install it, and how it is used on a phone, is in **[docs/mobile.md](docs/mobile.md)**.

@@ -1,6 +1,6 @@
 # The Bugz
 
-*CCN VTube (CCNV) · Opened 29 November 2026, 08:14, at the owner's request · Updated 29 November 2026, 14:45*
+*CCN VTube (CCNV) · Opened 29 November 2026, 08:14, at the owner's request · Updated 29 November 2026, 14:28*
 
 1. **What this document is.** The log of CCN VTube's bugs: what the owner saw, what caused it, how it was fixed, how the fix was checked, and what was learnt. Newest first. Each bug keeps its number for good.
 

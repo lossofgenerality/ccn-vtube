@@ -1,6 +1,6 @@
 # CCNV 1.0a8
 
-*29 November 2026, 14:30*
+*29 November 2026, 14:20*
 
 1. **The head steady when bent far down** (The Bugz, Bug 8, which reopens Bug 6): each head angle the median of the latest detections; more calm the further the head bends; no snap to the idle pose when the face is lost for a moment.
 
