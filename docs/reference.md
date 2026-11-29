@@ -141,9 +141,9 @@
 
       5.6.2. Removes unused vertices, combines skeletons, turns VRM 0.x models to face the camera, and switches off frustum culling (so nothing vanishes at the edges).
 
-      5.6.3. Replaces any earlier model, hides the built-in avatar, measures the head bone's height into `headY`, and switches off the model's own look-at updating (gaze is set by `updateVRM`). Called by `loadVRMBuffer` in `app.js`.
+      5.6.3. Replaces any earlier model, hides the built-in avatar, measures the head bone's height into `headY`, and switches off the model's own look-at updating (gaze is set by `updateVRM`). Called by `showVRM`, `addVRM` and `restoreFiles` in `app.js`.
 
-   5.7. **`unloadVRM()`**: removes and disposes of the model, shows the built-in avatar again, restores `headY`. Called by `loadVRM`, by **Use the built-in sample**, and by the OBS view on a reload message.
+   5.7. **`unloadVRM()`**: removes and disposes of the model, shows the built-in avatar again, restores `headY`. Called by `loadVRM`, and when the built-in sample is chosen (`showVRM(null)`).
 
    5.8. **`frame()`**: places the camera 1.15 m ÷ `zoom` in front, at the head's height less 5 cm, moved by `height`, looking straight ahead. Called by `update`.
 
@@ -199,7 +199,7 @@
 
 7. **`src/store.js`: what is kept on the device.**
 
-   7.1. **`DEFAULTS`** (constant): `mode` `3d`, `src2d` `builtin`, `bg` `transparent`, `mirror` true, `showCam` false, `demo` false, `micGain` 2.5, `steady` 0.5, `zoom` 1, `height` 0, `fast` `auto`, `sparkles` false.
+   7.1. **`DEFAULTS`** (constant): `vrmId` null (CCNV 1.0a10), `mode` `3d`, `src2d` `builtin`, `bg` `transparent`, `mirror` true, `showCam` false, `demo` false, `micGain` 2.5, `steady` 0.5, `zoom` 1, `height` 0, `fast` `auto`, `sparkles` false.
 
    7.2. **`loadSettings()`** → the settings from localStorage (key `ccn-vtube-settings`) laid over `DEFAULTS`; the defaults alone if storage is unreadable.
 
@@ -209,11 +209,11 @@
 
    7.5. **`tx(mode, fn)`** (internal) → a promise of the result of `fn(store)` once its transaction completes.
 
-   7.6. **`putFile(key, value)`**, **`getFile(key)`** → value or `undefined`, **`delFile(key)`**: keep, read and forget a file. Keys: `vrm` (`{ name, buf }`, the model's bytes) and `layer:<name>` (the image file). Errors are logged, never thrown.
+   7.6. **`putFile(key, value)`**, **`getFile(key)`** → value or `undefined`, **`delFile(key)`**: keep, read and forget a file. Keys: `vrmList` and `vrm:<id>` (the character library, 8.11; before CCNV 1.0a10 a single model under `vrm`) and `layer:<name>` (the image file). Errors are logged, never thrown.
 
 8. **`src/app.js`: the application.**
 
-   8.1. **Start-up.** Reads the settings, then the address: `view=obs` (the OBS view), `bg=<background>`, `avatar=2d|3d`, `demo=1|0`, `cam=0` (the OBS view never starts its own camera). Creates the tracker, the microphone, both renderers and the BroadcastChannel `ccn-vtube`; then `reflect`, `resize`, `restoreFiles` and the first frame. The OBS view starts its own camera after 1.5 s if no pose has arrived and neither `cam=0` nor the demo is set.
+   8.1. **Start-up.** Reads the settings, then the address: `view=obs` (the OBS view), `bg=<background>`, `avatar=2d|3d`, `demo=1|0`, `cam=0` (the OBS view never starts its own camera), `vrm=<web address of a model>` (CCNV 1.0a10). Creates the tracker, the microphone, both renderers and the BroadcastChannel `ccn-vtube`; then `reflect`, `resize`, `restoreFiles` and the first frame. The OBS view starts its own camera after 1.5 s if no pose has arrived and neither `cam=0` nor the demo is set.
 
    8.2. **`$(id)`** → `document.getElementById(id)`.
 
@@ -245,15 +245,33 @@
 
       8.10.6. updates and draws the chosen renderer; paints the stage: background, avatar, sparkles; publishes `window.__vtube` (frame rate, source, mode, fast mode, pose, model and layers) for testing.
 
-   8.11. **`loadVRMBuffer(buf, name, keep)`**: loads a model into the 3D renderer and names it in the panel; with `keep`, stores it (`vrm`) and tells the OBS view to reload. A failure is shown as a toast.
+   8.11. **The character library** (CCNV 1.0a10). Several VRM models are kept on the device: their list under the key `vrmList` (each `{ id, name, size, added, url }`) and each model's bytes under `vrm:<id>`; the chosen one is the setting `vrmId` (`null`: the built-in sample). `library` holds the list; `vrmFromURL` the web address of the model shown, when it came from one.
 
-   8.12. **`restoreFiles()`**: at start-up, and in the OBS view on `reload`, loads the stored model and artwork layers.
+      8.11.1. **`showVRM(id)`** → true when shown: opens the model from the device (or the built-in sample for `null`) and names it in the panel.
+
+      8.11.2. **`chooseVRM(id)`**: `showVRM`, then makes it the chosen one, switches to 3D, and tells the OBS view (message `useVRM`).
+
+      8.11.3. **`addVRM(buf, name, url = null)`**: opens a model (refusing a file that is not VRM), asks the browser to keep the site's storage (`navigator.storage.persist`), stores it under a new id, adds it to the list, chooses it, and says so. If the device has no room, it says so and keeps nothing.
+
+      8.11.4. **`removeVRM(id)`**: forgets a model (after a confirmation: the original file or address is not touched); if it was the chosen one, the built-in sample is chosen.
+
+      8.11.5. **`fetchVRM(url)`** → the model's bytes from a web address. The address must let other sites read it (CORS): files on GitHub Pages and on GitHub do; most download pages, VRoid Hub included, do not, and then the error says so.
+
+      8.11.6. **`addVRMFromURL(url)`**: fetches and adds a model from the address box (kept, with its address). **`nameFromURL(url)`** → the file name in an address.
+
+      8.11.7. **`showLibrary()`**: lists the built-in sample and every kept model (name, size, "from an address"), the chosen one marked; each with a button to choose it, and the kept ones with ✕ to remove them.
+
+      8.11.8. **`cycleVRM(step)`**: chooses the next (`1`) or previous (`−1`) character, the built-in sample included. Keys `]` and `[`.
+
+      8.11.9. **Drag and drop:** `.vrm` and `.glb` files dropped anywhere on the page are added with `addVRM`; the stage is outlined while a file is dragged over it.
+
+   8.12. **`restoreFiles()`**: at start-up: loads the list and shows it at once; moves a model kept by CCNV 1.0a1–1.0a9 (the single key `vrm`) into the library; then, if the address carries `?vrm=<address>`, fetches and shows that model for this visit only, without keeping it (an OBS Browser Source fetches it each time); otherwise shows the chosen model; then the 2D artwork.
 
    8.13. **`showLayers()`**: lists the loaded artwork layers in the panel.
 
    8.14. **`reflect()`**: brings every control into line with the settings: the 2D/3D and built-in/artwork buttons, the sections shown, the boxes, sliders and lists, the camera preview, the checkerboard behind a transparent stage, and the chosen expression.
 
-   8.15. **Control handlers.** 2D/3D: sets `mode`. Built-in/My artwork: sets `src2d`. Expression buttons: `setExpr`. Mirror, camera preview, demo, sparkles: their settings. Steadiness, sensitivity, zoom, height: their settings (steadiness also sets the tracker's `PoseFilter`, sensitivity the microphone's gain). Background: `bg`. Fast mode: `fast`, then `setFast`. **Load my VRM model**: `loadVRMBuffer` with keeping, then 3D. **Use the built-in sample**: `unloadVRM`, forgets the stored model, tells the OBS view. Each artwork input: decodes the image, `setLayer`, stores it, tells the OBS view. **Forget my artwork**: removes and forgets every layer.
+   8.15. **Control handlers.** 2D/3D: sets `mode`. Built-in/My artwork: sets `src2d`. Expression buttons: `setExpr`. Mirror, camera preview, demo, sparkles: their settings. Steadiness, sensitivity, zoom, height: their settings (steadiness also sets the tracker's `PoseFilter`, sensitivity the microphone's gain). Background: `bg`. Fast mode: `fast`, then `setFast`. **Add VRM models**: `addVRM` for each file chosen; the address box and **Add**: `addVRMFromURL`. Each artwork input: decodes the image, `setLayer`, stores it, tells the OBS view. **Forget my artwork**: removes and forgets every layer.
 
    8.16. **`setExpr(e)`**: chooses an expression, marks its button, and sends it to the other window (message `expr`).
 
@@ -261,15 +279,15 @@
 
    8.18. **The camera button** starts or stops the camera; **the microphone button** starts or stops `MicLipSync` and marks itself on or off.
 
-   8.19. **`obsURL()`** → this page's address with `view=obs`, the current avatar and background.
+   8.19. **`obsURL()`** → this page's address with `view=obs`, the current avatar and background, and, when the 3D model shown came from a web address, `vrm=<that address>`, so that an OBS Browser Source shows the same model.
 
    8.20. **The OBS button**: stops this window's camera if running (the OBS view then takes it over, and this window follows) and opens the OBS view in a window of 960 × 720 named `ccn-vtube-obs`. **Copy its address**: copies `obsURL()`, or shows it to copy by hand.
 
    8.21. **`toggleRecord()`**: starts or stops a recording of the stage at 30 frames a second, with the microphone if on; the first format the browser supports among WebM (VP9 or VP8, with Opus) and MP4; 6 Mbit/s. On stopping, saves `ccn-vtube-YYYY-MM-DD-HHMMSS.webm` (or `.mp4`) to the downloads.
 
-   8.22. **Keys** (not while typing in a text field or choosing from a list, nor with Ctrl, Cmd or Alt): 1–6 the expressions; P sparkles; B the next background; R recording; in the OBS view, Esc or H shows or hides the controls (as does a double-click on the stage).
+   8.22. **Keys** (not while typing in a text field or choosing from a list, nor with Ctrl, Cmd or Alt): 1–6 the expressions; P sparkles; B the next background; R recording; `]` and `[` the next and previous character; in the OBS view, Esc or H shows or hides the controls (as does a double-click on the stage).
 
-   8.23. **Messages on the BroadcastChannel `ccn-vtube`:** `{ type: 'pose', pose }` from whichever window tracks; `{ type: 'expr', e }` both ways; `{ type: 'settings', s }` and `{ type: 'reload' }` from the main window, acted on by the OBS view only.
+   8.23. **Messages on the BroadcastChannel `ccn-vtube`:** `{ type: 'pose', pose }` from whichever window tracks; `{ type: 'expr', e }` both ways; `{ type: 'settings', s }`, `{ type: 'useVRM', id }` (a character chosen: the OBS view opens it from the device) and `{ type: 'reload' }` (the 2D artwork changed) from the main window, acted on by the OBS view only.
 
    8.24. **Installation.**
 
