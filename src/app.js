@@ -220,9 +220,26 @@ if (chan) chan.onmessage = async ({ data }) => {
 };
 
 /* ---------- install as an app ---------- */
+// The button is always shown (unless already running as an installed app). Chrome and Edge give their own
+// install offer; Safari and others have none, so the button explains the way for that browser.
 let deferred = null;
-addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; $('installBtn').hidden = false; });
-$('installBtn').onclick = async () => { if (!deferred) return; deferred.prompt(); await deferred.userChoice; deferred = null; $('installBtn').hidden = true; };
+const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+function installHelp() {
+  const ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const safari = /Safari/.test(ua) && !/Chrome|Chromium|CriOS|Edg|FxiOS|Firefox/.test(ua);
+  if (ios) return 'To install: press Share, then "Add to Home Screen".';
+  if (safari) return 'To install: File menu → "Add to Dock".';
+  if (/Firefox/.test(ua)) return 'Firefox cannot install web apps on computers: open this page in Chrome, Edge or Safari to install it.';
+  if (/Android/.test(ua)) return 'To install: the menu ⋮ → "Install app" (or "Add to Home screen").';
+  return 'To install: the install icon at the right of the address bar, or the menu → "Install CCN VTube" (Chrome, Edge).';
+}
+if (installed() || OBS) $('installBtn').hidden = true;
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; });
+addEventListener('appinstalled', () => { deferred = null; $('installBtn').hidden = true; toast('CCN VTube is installed.'); });
+$('installBtn').onclick = async () => {
+  if (deferred) { deferred.prompt(); const c = await deferred.userChoice; deferred = null; if (c.outcome === 'accepted') $('installBtn').hidden = true; }
+  else toast(installHelp(), 9000);
+};
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch((e) => console.warn(e));
 
 /* ---------- start ---------- */

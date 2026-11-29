@@ -1,0 +1,273 @@
+# CCN VTube: reference of every function
+
+*CCNV 1.0a2 · Updated 29 November 2026, 00:45*
+*By Dara O Shayda and Hikari Noor Hoshino (星野ヌール) · AI System Programming Laboratory*
+
+1. **What this document is.** Every function, method, event handler and message of CCN VTube, file by file, with what it takes, what it gives back, what it changes, and who calls it. Angles are in radians and times in seconds unless a name says `Ms`. "Pose" and "expression weights" are defined once in section 2 and used throughout.
+
+2. **The two shared records.**
+
+   2.1. **The pose** (made by `neutralPose`, read by both renderers). Fields:
+
+      2.1.1. `yaw`, `pitch`, `roll`: the head's turn, nod and tilt. After mirroring, positive `yaw` turns the avatar towards the viewer's right; positive `pitch` lowers the face; positive `roll` tilts it.
+
+      2.1.2. `blinkL`, `blinkR`: 0 open … 1 shut, for the avatar's own left and right eye after mirroring.
+
+      2.1.3. `aa`, `ih`, `ou`, `ee`, `oh`: the five mouth shapes (VRM visemes), each 0 … 1.
+
+      2.1.4. `smile`, `browUp`, `browDown`: 0 … 1.
+
+      2.1.5. `gazeX`, `gazeY`: −1 … 1; positive is towards the viewer's right and upwards.
+
+      2.1.6. `tracked`: true when the pose came from a face (camera, demo, or the other window), false when idle.
+
+   2.2. **The expression weights**: an object `{ neutral, happy, angry, sad, surprised, relaxed }`, each 0 … 1, faded by the frame loop towards the chosen expression (1) and away from the others (0).
+
+3. **`src/tracker.js`: face tracking.**
+
+   3.1. **`MODEL_URL`** (constant): the address of Google's `face_landmarker.task` (float16). Kept by the service worker after the first download.
+
+   3.2. **`BLINK_OPEN`, `BLINK_SHUT`** (constants, 0.22 and 0.5): the working range of MediaPipe's blink score. Below the first the eye counts as open, above the second as shut.
+
+   3.3. **`eyeClosure(v)`** → number 0 … 1.
+
+      3.3.1. Takes a raw MediaPipe `eyeBlinkLeft` or `eyeBlinkRight` score `v` (0 … 1).
+
+      3.3.2. Maps `BLINK_OPEN … BLINK_SHUT` onto 0 … 1 with a smooth step (3x² − 2x³), clamped. Needed because a shut eye seldom scores above about 0.6 (the fix of 29 November 2026, 00:25).
+
+      3.3.3. Called by `poseFromResult`.
+
+   3.4. **`neutralPose()`** → a new pose with every number 0 and `tracked` false. Called by `poseFromResult`, `demoPose`, the frame loop (idle), and at start-up.
+
+   3.5. **`poseFromResult(result)`** → a raw pose, or `null` when no face was found.
+
+      3.5.1. Takes one Face Landmarker result for video: `faceBlendshapes` (52 named scores) and `facialTransformationMatrixes` (4 × 4, column-major).
+
+      3.5.2. Head angles: the matrix is decomposed (scale removed) into a quaternion, then into Euler angles in order YXZ, giving `pitch` (x), `yaw` (y) and `roll` (z).
+
+      3.5.3. Mouth: `aa` from `jawOpen` without funnel or pucker; `oh` from jaw with funnel; `ou` from pucker with the jaw closed; `ee` from mouth stretch and smile with the jaw closed; `ih` from jaw with smile. Each clamped to 0 … 1.
+
+      3.5.4. Brows from `browInnerUp`, `browOuterUp*` and `browDown*`; gaze from the eight `eyeLook*` scores; blinks through `eyeClosure`.
+
+      3.5.5. The result is in the camera's own sense (not mirrored, not smoothed). Called by `FaceTracker.update`.
+
+   3.6. **`mirrorPose(p)`** → a new pose in which `yaw`, `roll` and `gazeX` change sign and the two blinks change places, so that the avatar moves as the user's reflection would. Called by the frame loop when **Mirror** is ticked.
+
+   3.7. **`smoothPose(cur, target, dt)`** → a new pose moved from `cur` towards `target`.
+
+      3.7.1. Exponential smoothing independent of frame rate: the fraction moved is 1 − e^(−k·dt), with k = 16 for head and gaze, and k = 28 for eyes, mouth and brows (quicker, so blinks and speech are not lost).
+
+      3.7.2. `tracked` is taken from `target`. Called once per frame by the frame loop.
+
+   3.8. **`class FaceTracker`**: the camera and the Face Landmarker.
+
+      3.8.1. **`new FaceTracker(videoEl)`**: keeps the given `<video>` element (made inline and muted) for the camera picture. Fields: `landmarker`, `stream`, `running`, `raw` (last pose), `halfRate` (set by fast mode).
+
+      3.8.2. **`async start()`**: asks for the camera (640 × 480, 30 frames a second, the front camera); plays it into the video element; on first use loads the vendored MediaPipe WebAssembly and creates the Face Landmarker (VIDEO mode, one face, blendshapes and matrices on), first on the GPU, then on the CPU if the GPU is refused. If the model cannot be downloaded, it stops the camera and throws an error saying that an internet connection is needed the first time. Throws the browser's own error (for example `NotAllowedError`) when the camera is refused. Called by `startCamera` in `app.js`.
+
+      3.8.3. **`stop()`**: stops every camera track, clears the video and the last pose, and sets `running` to false. Called by the camera button, by the OBS button, and by `start` on failure.
+
+      3.8.4. **`update(nowMs)`** → the latest raw pose, or `null`. Does nothing until the camera is running and the video has a frame; in fast mode it detects on every second call only; it skips frames the camera has not yet replaced; otherwise it runs `detectForVideo` and `poseFromResult`. A detection error is logged and the previous pose kept. Called by the frame loop.
+
+   3.9. **`demoPose(t)`** → a pose made from sines of the time `t`: slow head movement, a blink every 3.7 s, speech in bursts, smiles, brows and gaze. Used by **Demo motion**, by `?demo=1`, and by every development test.
+
+4. **`src/audio.js`: microphone lip-sync.**
+
+   4.1. **`class MicLipSync`**. Fields: `level` (0 … 1, the mouth opening from the voice), `bright` (0 dark … 1 bright, the colour of the sound), `gain` (the sensitivity slider), `on`.
+
+   4.2. **`async start()`**: asks for the microphone with echo cancellation, noise suppression and automatic gain; connects it to an analyser (1024-point FFT). Throws when refused. Called by the microphone button.
+
+   4.3. **`stop()`**: stops the microphone, closes the audio context, sets `level` to 0. Called by the microphone button.
+
+   4.4. **`track`** (getter) → the microphone's audio track, or `null`. Used by `toggleRecord` to put the voice into a clip.
+
+   4.5. **`update(dt)`** → `level`.
+
+      4.5.1. Measures the loudness (root mean square) of the latest 1024 samples; anything below 0.012 is treated as room noise and keeps the mouth shut.
+
+      4.5.2. Opens quickly (k = 40) and closes a little more slowly (k = 14), so speech does not flicker.
+
+      4.5.3. Computes the spectral centroid between 200 Hz and 4 kHz and maps 700 … 2500 Hz onto `bright`, smoothed. The frame loop uses `bright` to share the opening between `ou` (dark), `aa` (middle) and `ee` (bright).
+
+      4.5.4. Returns 0 when the microphone is off. Called once per frame.
+
+5. **`src/render3d.js`: the 3D avatar.**
+
+   5.1. **`toonGradient()`** (internal) → a three-step greyscale texture (nearest filtering) that gives the built-in avatar its cel-shaded look.
+
+   5.2. **`buildSampleAvatar()`** (internal) → `{ root, body, neck, head, eyes, mouth, smileLine, cheeks, headY }`.
+
+      5.2.1. Builds the original CCN 3D avatar from simple shapes: an indigo top with a gold collar and badge, arms at the sides, a neck pivot, and a head with an indigo bob (a cap, two side locks, a five-lock fringe), a gold star hair-clip, two eyes (white, blue iris, pupil, highlight, lash line), brows, a mouth, a closed-mouth smile line and two cheeks.
+
+      5.2.2. `eyes` is a list of `{ g, iris, lash, brow, side }`; `side` −1 is the avatar's right eye (on the viewer's left). `headY` (1.36 m) is the height the camera aims at.
+
+   5.3. **`class Renderer3D`**. Fields: `canvas` (its own, not on the page), `renderer`, `scene`, `camera` (28° field of view), `sample`, `vrm` (the loaded model or `null`), `headY`, `zoom`, `height`.
+
+   5.4. **`new Renderer3D()`**: creates a transparent WebGL renderer (sRGB output), a hemisphere light and a key light, the built-in avatar, and a glTF loader with the VRM plug-in.
+
+   5.5. **`setSize(w, h, pixelRatio)`**: sets the drawing size and pixel ratio, and the camera's aspect. Called by `resize`.
+
+   5.6. **`async loadVRM(arrayBuffer)`** → the VRM.
+
+      5.6.1. Parses the file; throws "This file holds no VRM avatar." if it is plain glTF.
+
+      5.6.2. Removes unused vertices, combines skeletons, turns VRM 0.x models to face the camera, and switches off frustum culling (so nothing vanishes at the edges).
+
+      5.6.3. Replaces any earlier model, hides the built-in avatar, measures the head bone's height into `headY`, and switches off the model's own look-at updating (gaze is set by `updateVRM`). Called by `loadVRMBuffer` in `app.js`.
+
+   5.7. **`unloadVRM()`**: removes and disposes of the model, shows the built-in avatar again, restores `headY`. Called by `loadVRM`, by **Use the built-in sample**, and by the OBS view on a reload message.
+
+   5.8. **`frame()`**: places the camera 1.15 m ÷ `zoom` in front, at the head's height less 5 cm, moved by `height`, looking straight ahead. Called by `update`.
+
+   5.9. **`update(pose, expr, dt)`**: advances the clock, frames the camera, computes a breathing offset, and calls `updateVRM` or `updateSample`. Called once per frame.
+
+   5.10. **`updateVRM(p, expr, dt, breathe)`** (internal):
+
+      5.10.1. Bones (normalised): head 60 % of the pose's angles, neck 30 %, spine 12 % of the turn with breathing, chest breathing; upper arms lowered 1.2 rad to the sides, forearms slightly bent.
+
+      5.10.2. Expressions: `blinkLeft`, `blinkRight`, `aa`, `ih`, `ou`, `ee`, `oh`; `happy` is the larger of the chosen weight and 70 % of the smile; `angry`, `sad`, `surprised`, `relaxed` from the weights. Names a model lacks are ignored by three-vrm.
+
+      5.10.3. Gaze: look-at yaw `gazeX` × 20° and pitch `gazeY` × 15°. Then `vrm.update(dt)` (spring bones, constraints, expressions).
+
+   5.11. **`updateSample(p, expr, breathe)`** (internal):
+
+      5.11.1. Head 70 % of the angles, neck 25 %, body 10 % of the turn and 8 % of the tilt, breathing.
+
+      5.11.2. Each eye's height shrinks with the larger of its blink, happiness (55 %) and relaxation (50 %), never below 8 %; surprise widens it. Irises follow the gaze. Brows rise with `browUp` and surprise, fall with `browDown` and anger, and tilt for anger (inner ends down) and sadness (inner ends up).
+
+      5.11.3. The mouth opens with `aa`, `oh`, `ih` and surprise, widens with `ee` and happiness, narrows with `ou` and `oh`; when shut, a smile line shows instead, turned down for sadness or anger. Cheeks redden with happiness.
+
+   5.12. **`render()`**: draws the scene into its canvas. Called once per frame.
+
+6. **`src/render2d.js`: the 2D avatar.**
+
+   6.1. **`LAYERS`** (constant): `base`, `eyesOpen`, `eyesClosed`, `mouthClosed`, `mouthHalf`, `mouthOpen`: the names of the artwork layers, used for the inputs, the storage keys (`layer:<name>`) and drawing.
+
+   6.2. **`class Renderer2D`**. Fields: `canvas`, `ctx`, `source` (`builtin` or `layers`), `layers` (name → image), `zoom`, `height`, `bounce` (0 … 1, the speaking hop).
+
+   6.3. **`setSize(w, h, pixelRatio)`**: sets the canvas size in device pixels. Called by `resize`.
+
+   6.4. **`setLayer(name, bitmap)`**: keeps an image for a layer, or removes the layer when `bitmap` is empty. Called when a file is chosen, on restore, and by **Forget my artwork**.
+
+   6.5. **`hasLayers`** (getter) → true when a base layer is present; without it, the built-in character is drawn even if **My artwork** is chosen.
+
+   6.6. **`update(pose, expr, dt)`**: keeps the pose and weights and eases `bounce` towards 1 while the mouth is open beyond 0.25 (k = 10). Called once per frame.
+
+   6.7. **`render()`**: clears the canvas and calls `drawLayers` or `drawBuiltin`. Called once per frame.
+
+   6.8. **`drawLayers()`** (internal): fits the base into 95 % of the canvas (times `zoom`), stands it on the bottom edge, moves it with the head's turn and nod and hops it while speaking; tilts it about a point low in the figure by half the head's tilt; narrows it slightly as the head turns; breathes. Draws the base, then **eyes closed** when the larger blink (or happiness × 0.7) passes 0.5, otherwise **eyes open**; then **mouth open** above 0.45, **mouth half** above 0.15 (or the nearest present), otherwise **mouth closed**. A missing layer is skipped.
+
+   6.9. **`drawBuiltin()`** (internal): draws the original CCN 2D character with paths, scaled to the canvas and `zoom`:
+
+      6.9.1. the body (indigo top, gold collar and badge) moving a quarter as much as the head;
+
+      6.9.2. the head turned, nodded and tilted, with parallax: back hair −0.15, face 0.15, features 0.35, fringe 0.45 of the turn, so it seems to have depth;
+
+      6.9.3. cheeks, eyes (white, iris, pupil, highlight, lash), closing as in 5.11.2, drawn as a smiling arc when shut with happiness, otherwise a downward arc;
+
+      6.9.4. brows raised, lowered and tilted as in 5.11.2 (on the canvas a positive angle turns clockwise, so the tilt has the opposite sign to 3D: the fix of 00:25);
+
+      6.9.5. the mouth as in 5.11.3, with a tongue when open; the fringe and the gold star hair-clip on top.
+
+7. **`src/store.js`: what is kept on the device.**
+
+   7.1. **`DEFAULTS`** (constant): `mode` `3d`, `src2d` `builtin`, `bg` `transparent`, `mirror` true, `showCam` false, `demo` false, `micGain` 2.5, `zoom` 1, `height` 0, `fast` `auto`, `sparkles` false.
+
+   7.2. **`loadSettings()`** → the settings from localStorage (key `ccn-vtube-settings`) laid over `DEFAULTS`; the defaults alone if storage is unreadable.
+
+   7.3. **`saveSettings(s)`**: writes the settings; silently does nothing where storage is refused (private browsing).
+
+   7.4. **`db()`** (internal) → a promise of the IndexedDB database `ccn-vtube` (version 1, one store `files`), opened once.
+
+   7.5. **`tx(mode, fn)`** (internal) → a promise of the result of `fn(store)` once its transaction completes.
+
+   7.6. **`putFile(key, value)`**, **`getFile(key)`** → value or `undefined`, **`delFile(key)`**: keep, read and forget a file. Keys: `vrm` (`{ name, buf }`, the model's bytes) and `layer:<name>` (the image file). Errors are logged, never thrown.
+
+8. **`src/app.js`: the application.**
+
+   8.1. **Start-up.** Reads the settings, then the address: `view=obs` (the OBS view), `bg=<background>`, `avatar=2d|3d`, `demo=1|0`, `cam=0` (the OBS view never starts its own camera). Creates the tracker, the microphone, both renderers and the BroadcastChannel `ccn-vtube`; then `reflect`, `resize`, `restoreFiles` and the first frame. The OBS view starts its own camera after 1.5 s if no pose has arrived and neither `cam=0` nor the demo is set.
+
+   8.2. **`$(id)`** → `document.getElementById(id)`.
+
+   8.3. **`toast(msg, ms = 3500)`**: shows a short message at the bottom of the stage for `ms` milliseconds.
+
+   8.4. **`persist()`**: saves the settings; in the main window also sends them to the OBS view (message `settings`).
+
+   8.5. **`resize()`**: measures the stage; chooses the pixel ratio (fast mode: at most 1, and no more than 540 pixels high; otherwise the screen's, at most 2); sizes the stage and both renderers; sets the tracker's half rate; shows or hides the fast-mode badge. Called by a ResizeObserver, by `setFast`, and on new settings in the OBS view.
+
+   8.6. **`setFast(on, why)`**: switches fast mode, resizes, and shows `why` as a toast. Fast mode starts on for coarse pointers (phones and tablets) when set to Automatic.
+
+   8.7. **`drawBackground(ctx, w, h, t)`**: paints the background: nothing (transparent), flat green `#00b140` or blue `#0047bb`, the dusk or night gradient, or the studio glow; the night sky has 70 twinkling stars at fixed places.
+
+   8.8. **`starPath(ctx, x, y, r)`**: traces a five-pointed star of outer radius `r` (inner 42 %).
+
+   8.9. **`drawSparkles(ctx, w, h, t)`**: 16 stars (8 in fast mode), gold and white, circling the avatar and twinkling.
+
+   8.10. **`loop(now)`**, the frame loop, once per screen refresh:
+
+      8.10.1. measures the frame rate every half second; in Automatic, switches fast mode on after 2.5 s below 22 frames a second;
+
+      8.10.2. chooses the pose's source, in order: the demo; this window's camera (mirrored if ticked); a pose from the other window less than 0.6 s old; otherwise idle (a slight sway and a natural blink every 2.5 to 5.5 s);
+
+      8.10.3. adds the microphone: the mouth opens to at least the voice's level, shared between `aa`, `ee` and `ou` by its brightness;
+
+      8.10.4. smooths the pose (`smoothPose`); sends it to the other window when it came from a camera or the demo; shows the source in the corner;
+
+      8.10.5. fades the expression weights (k = 8);
+
+      8.10.6. updates and draws the chosen renderer; paints the stage: background, avatar, sparkles; publishes `window.__vtube` (frame rate, source, mode, fast mode, pose, model and layers) for testing.
+
+   8.11. **`loadVRMBuffer(buf, name, keep)`**: loads a model into the 3D renderer and names it in the panel; with `keep`, stores it (`vrm`) and tells the OBS view to reload. A failure is shown as a toast.
+
+   8.12. **`restoreFiles()`**: at start-up, and in the OBS view on `reload`, loads the stored model and artwork layers.
+
+   8.13. **`showLayers()`**: lists the loaded artwork layers in the panel.
+
+   8.14. **`reflect()`**: brings every control into line with the settings: the 2D/3D and built-in/artwork buttons, the sections shown, the boxes, sliders and lists, the camera preview, the checkerboard behind a transparent stage, and the chosen expression.
+
+   8.15. **Control handlers.** 2D/3D: sets `mode`. Built-in/My artwork: sets `src2d`. Expression buttons: `setExpr`. Mirror, camera preview, demo, sparkles: their settings. Sensitivity, zoom, height: their settings (sensitivity also sets the microphone's gain). Background: `bg`. Fast mode: `fast`, then `setFast`. **Load my VRM model**: `loadVRMBuffer` with keeping, then 3D. **Use the built-in sample**: `unloadVRM`, forgets the stored model, tells the OBS view. Each artwork input: decodes the image, `setLayer`, stores it, tells the OBS view. **Forget my artwork**: removes and forgets every layer.
+
+   8.16. **`setExpr(e)`**: chooses an expression, marks its button, and sends it to the other window (message `expr`).
+
+   8.17. **`startCamera()`**: disables the button while starting; `FaceTracker.start`; switches the demo off; on failure explains it (camera refused, or the model could not be downloaded).
+
+   8.18. **The camera button** starts or stops the camera; **the microphone button** starts or stops `MicLipSync` and marks itself on or off.
+
+   8.19. **`obsURL()`** → this page's address with `view=obs`, the current avatar and background.
+
+   8.20. **The OBS button**: stops this window's camera if running (the OBS view then takes it over, and this window follows) and opens the OBS view in a window of 960 × 720 named `ccn-vtube-obs`. **Copy its address**: copies `obsURL()`, or shows it to copy by hand.
+
+   8.21. **`toggleRecord()`**: starts or stops a recording of the stage at 30 frames a second, with the microphone if on; the first format the browser supports among WebM (VP9 or VP8, with Opus) and MP4; 6 Mbit/s. On stopping, saves `ccn-vtube-YYYY-MM-DD-HHMMSS.webm` (or `.mp4`) to the downloads.
+
+   8.22. **Keys** (not while typing in a text field or choosing from a list, nor with Ctrl, Cmd or Alt): 1–6 the expressions; P sparkles; B the next background; R recording; in the OBS view, Esc or H shows or hides the controls (as does a double-click on the stage).
+
+   8.23. **Messages on the BroadcastChannel `ccn-vtube`:** `{ type: 'pose', pose }` from whichever window tracks; `{ type: 'expr', e }` both ways; `{ type: 'settings', s }` and `{ type: 'reload' }` from the main window, acted on by the OBS view only.
+
+   8.24. **Installation.**
+
+      8.24.1. **`installed()`** → true when the page is running as an installed app (standalone display, or `navigator.standalone` on iPhone). The button is hidden then, and in the OBS view.
+
+      8.24.2. **`installHelp()`** → the way to install in this browser: iPhone and iPad, Share → Add to Home Screen; Mac Safari, File → Add to Dock; Firefox on a computer, which cannot install (open it in Chrome, Edge or Safari); Android, ⋮ → Install app; otherwise the address bar's install icon.
+
+      8.24.3. **`beforeinstallprompt`**: keeps the browser's own install offer. **`appinstalled`**: hides the button and says so.
+
+      8.24.4. **The button, Install CCN VTube** (always at the top of the controls): opens the browser's offer when there is one, hiding itself if accepted; otherwise shows `installHelp()` for 9 s.
+
+      8.24.5. Registers `sw.js` (not when opened as a file).
+
+9. **`sw.js`: the service worker.**
+
+   9.1. **`CACHE`**: the cache's name, changed with each release (`ccn-vtube-2026-11-29T0045`), so a new release replaces the old files. **`SHELL`**: the app's files kept for offline use.
+
+   9.2. **`install`**: stores every file in `SHELL`, then takes over at once.
+
+   9.3. **`activate`**: deletes the caches of earlier releases (never the face model's cache), then serves the open pages.
+
+   9.4. **`fetch`**: the face model (`storage.googleapis.com`, `.task`): from the cache `ccn-vtube-model` first, else downloaded and kept. The app's own files: from the network first (a new release arrives at the next start), stored as they come; from the cache when offline. Other addresses pass by untouched.
+
+10. **`index.html` and `src/style.css`.** The page holds the stage (the canvas, the camera preview, the message line and the corner badges) and the six-section control panel; the import map names `three`, `three/addons/` and `@pixiv/three-vrm` in `vendor/`. The style sheet sets the dark CCN colours, the stage above the panel on screens narrower than 760 pixels, and the OBS view's transparent page with the panel hidden.
+
+11. **Test hooks.** `?demo=1` gives motion without a camera. `window.__vtube` shows the state of the last frame. `poseFromResult`, `mirrorPose` and `eyeClosure` may be imported from `src/tracker.js` in the browser's console to check the calculations; for example a turn of 0.3 rad gives `yaw` 0.300, and −0.300 mirrored.
+
+---
+© Computational Classnotes · CC BY-NC-SA 4.0
