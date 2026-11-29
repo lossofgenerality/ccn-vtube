@@ -1,6 +1,6 @@
 # CCN VTube: development notes
 
-*Updated 28 November 2026, 23:30*
+*Updated 29 November 2026, 00:25*
 
 1. **The arrangement.** One page, `index.html`, with ES modules and no build step.
    1.1. `src/tracker.js`: the camera and MediaPipe Face Landmarker; turns each frame into one **pose** (yaw, pitch, roll, blinks, mouth shapes aa/ih/ou/ee/oh, smile, brows, gaze), with mirroring and smoothing; also the demo motion.

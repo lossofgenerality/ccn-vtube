@@ -97,7 +97,7 @@ export class Renderer2D {
       }
       // brows
       const by = ey - 34 * S - p.browUp * 7 * S - surprised * 7 * S + p.browDown * 4 * S + angry * 3 * S;
-      const tilt = sd * (angry * 0.35 - sad * 0.3);
+      const tilt = -sd * (angry * 0.35 - sad * 0.3); // angry: inner ends down; sad: inner ends up (canvas turns clockwise)
       ctx.save(); ctx.translate(ex, by); ctx.rotate(tilt); ctx.strokeStyle = '#2e2d70'; ctx.lineWidth = 5 * S;
       ctx.beginPath(); ctx.moveTo(-12 * S, 0); ctx.lineTo(12 * S, 0); ctx.stroke(); ctx.restore();
     }

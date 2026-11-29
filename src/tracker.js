@@ -9,6 +9,14 @@ export const MODEL_URL =
 
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 
+/** MediaPipe's blink score seldom passes about 0.6 even with the eye shut, and sits near 0.1–0.2 when open:
+ *  this maps that working range onto 0 (open) … 1 (closed), with a smooth step. */
+export const BLINK_OPEN = 0.22, BLINK_SHUT = 0.5;
+export function eyeClosure(v) {
+  const x = Math.max(0, Math.min(1, (v - BLINK_OPEN) / (BLINK_SHUT - BLINK_OPEN)));
+  return x * x * (3 - 2 * x);
+}
+
 /** The common pose every renderer reads. Angles are in radians. */
 export function neutralPose() {
   return { yaw: 0, pitch: 0, roll: 0, blinkL: 0, blinkR: 0, aa: 0, ih: 0, ou: 0, ee: 0, oh: 0,
@@ -31,7 +39,7 @@ export function poseFromResult(result) {
   }
   const g = (k) => b[k] || 0;
   // "Left" and "Right" are the subject's own left and right.
-  p.blinkL = g('eyeBlinkLeft'); p.blinkR = g('eyeBlinkRight');
+  p.blinkL = eyeClosure(g('eyeBlinkLeft')); p.blinkR = eyeClosure(g('eyeBlinkRight'));
   const jaw = g('jawOpen'), funnel = g('mouthFunnel'), pucker = g('mouthPucker');
   const smile = (g('mouthSmileLeft') + g('mouthSmileRight')) / 2;
   const stretch = (g('mouthStretchLeft') + g('mouthStretchRight')) / 2;
