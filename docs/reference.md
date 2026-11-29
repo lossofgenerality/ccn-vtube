@@ -1,6 +1,6 @@
 # CCN VTube: reference of every function
 
-*CCNV 1.0a8 · Updated 29 November 2026, 14:30*
+*CCNV 1.0a9 · Updated 29 November 2026, 14:45*
 *By Dara O Shayda and Hikari Noor Hoshino (星野ヌール) · AI System Programming Laboratory*
 
 1. **What this document is.** Every function, method, event handler and message of CCN VTube, file by file, with what it takes, what it gives back, what it changes, and who calls it. Angles are in radians and times in seconds unless a name says `Ms`. "Pose" and "expression weights" are defined once in section 2 and used throughout.
@@ -33,17 +33,22 @@
 
       3.2.2. **`closure(i, v, dt)`** → 0 … 1 for eye `i` (0 left, 1 right) from its raw score `v`. A score below the resting level plus the larger of 0.12 and three spreads counts as resting and updates the mean and variance (k = 0.5, about 2 s; the spread kept between 0.02 and 0.1). Only a score held above that for over 20 s is taken as a new resting level (k = 0.2); before CCNV 1.0a7 it was 1.5 s, which turned eyes held shut into the new "open" and reopened the avatar's eyes (The Bugz, Bug 7). The shut level follows higher scores at once (k = 10) and sinks over about a minute (k = 0.017), at least 0.25 above rest. The eye starts to close at the resting level plus the larger of four spreads and 0.3 of the way to shut, and is shut at nine-tenths of the way, with a smooth step; closures under 0.12 count as none.
 
-      3.2.3. **`update(l, r, dt)`** → `[left, right]`. When the two closures differ by less than 0.25 they are drawn to their mean (no stray half-winks); from 0.6 apart each eye keeps its own (a real wink).
+      3.2.3. **`update(l, r, dt)`** → `[left, right]`. When the two closures differ by less than 0.15 they are drawn to their mean (no stray half-winks); from 0.35 apart each eye keeps its own (0.25 and 0.6 before CCNV 1.0a9).
 
    3.3. **`class OneEuro`** (internal): the One Euro filter (Casiez, Roussel and Vogel, 2012). **`filter(v, dt, calm = 0)`** → the smoothed value: the cut-off frequency is `minCutoff` plus `beta` times the smoothed speed of change, so a still value is smoothed hard and a moving one followed quickly; `calm` (0 … 1, CCNV 1.0a8) lowers `minCutoff` by up to 65 % and `beta` by up to 85 %. **`alpha(cutoff, dt)`** (static) → the smoothing fraction for a cut-off frequency.
 
    3.3a. **`class EyeCloser`** (CCNV 1.0a7): the eyes' final closure, from the lids' geometry and the calibrated blink score together, with hysteresis.
 
-      3.3a.1. Fields: `cal` (a `BlinkCalibrator`), `open` (each eye's learnt open aspect ratio), `shut` (each eye's state).
+      3.3a.1. Fields: `cal` (a `BlinkCalibrator`), `open` (each eye's learnt open aspect ratio), `shut` and `held` (each eye's state).
 
       3.3a.2. **`geo(i, ear, pitch, dt)`** → the geometric closure of eye `i`, or `null` without landmarks. The open ratio is learnt from the first reading, then follows higher readings within about a second (k = 1.5) and sinks only very slowly (k = 0.011, about a minute and a half), so a shut eye never becomes the new "open"; it is learnt only while the head is nearly level and the eye open. Bending the head down narrows the lids as the camera sees them, so the expected opening is lowered by up to 30 % with the nod (fully at 0.6 rad, about 35°). Closure: 0 at 82 % of the expected opening, 1 at 45 %.
 
-      3.3a.3. **`update(bl, br, earL, earR, pitch, dt)`** → `[left, right]`, 0 open … 1 shut. Each eye: 70 % geometry and 30 % calibrated blink score (the blink score alone without landmarks); the two eyes drawn together unless one truly winks; then hysteresis: an eye becomes shut above 0.6 and open again only below 0.35; while shut it shows 1 (fully shut, without trembling); while open, below 0.3 it shows 0 and above it at most 0.6 (a squint).
+      3.3a.3. **`update(bl, br, earL, earR, pitch, dt)`** → `[left, right]`, 0 open … 1 shut.
+
+         - Each eye's own closure: 70 % geometry and 30 % calibrated blink score (the blink score alone without landmarks).
+         - The two drawn together when they differ a little: fully under a gap of 0.15, not at all from 0.35 (1.0a5–1.0a8: 0.25 and 0.6, which pulled the open eye of a wink towards the shut one).
+         - **The pair** (CCNV 1.0a9): an eye becomes shut above 0.6 and open again below 0.35. When one eye shuts while the other's own closure is below 0.5, it is a **wink**: the other eye is **held** open (shown 0, its squint hidden) until its own closure passes 0.85 (truly shut too) or the winking eye opens. A blink closes both within a frame or two, so the second eye passes 0.85 at once and joins. Most people half-squint the other eye when they wink; before 1.0a9 that squint and the tracker's noise shut both eyes (The Bugz, Bug 9).
+         - Shown: 1 while shut; 0 while held; otherwise 0 below 0.3 and at most 0.6 above it (a squint). The fields `shut` and `held` keep the two eyes' states.
 
    3.4. **`neutralPose()`** → a new pose with every number 0 and `tracked` false. Called by `poseFromResult`, `demoPose`, the frame loop (idle), and at start-up.
 
@@ -290,7 +295,7 @@
 
 9. **`sw.js`: the service worker.**
 
-   9.1. **`CACHE`**: the cache's name, changed with each release (`ccn-vtube-2026-11-29T1430`), so a new release replaces the old files. **`SHELL`**: the app's files kept for offline use.
+   9.1. **`CACHE`**: the cache's name, changed with each release (`ccn-vtube-2026-11-29T1445`), so a new release replaces the old files. **`SHELL`**: the app's files kept for offline use.
 
    9.2. **`install`**: stores every file in `SHELL`, fetched past the browser's own cache, then takes over at once.
 

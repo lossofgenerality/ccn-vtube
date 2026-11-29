@@ -45,7 +45,7 @@ export class BlinkCalibrator {
   /** Raw left and right scores → closures 0 (open) … 1 (shut). */
   update(l, r, dt) {
     const a = this.closure(0, l, dt), b = this.closure(1, r, dt);
-    const w = Math.max(0, Math.min(1, (Math.abs(a - b) - 0.25) / 0.35)); // 0: draw together … 1: a real wink
+    const w = Math.max(0, Math.min(1, (Math.abs(a - b) - 0.15) / 0.2)); // 0: draw together … 1: a real wink
     const m = (a + b) / 2;
     return [m + (a - m) * w, m + (b - m) * w];
   }
@@ -62,7 +62,7 @@ export class BlinkCalibrator {
  *  - Hysteresis: an eye counts as shut from 0.6, and open again only below 0.35; while shut it shows fully
  *    shut. Partly closed (a squint) shows between 0.3 and 0.6. */
 export class EyeCloser {
-  constructor() { this.cal = new BlinkCalibrator(); this.open = [null, null]; this.shut = [false, false]; }
+  constructor() { this.cal = new BlinkCalibrator(); this.open = [null, null]; this.shut = [false, false]; this.held = [false, false]; }
   geo(i, ear, pitch, dt) {
     if (ear == null) return null;
     const k = (rate) => 1 - Math.exp(-dt * rate);
@@ -80,12 +80,28 @@ export class EyeCloser {
     const gl = this.geo(0, earL, pitch, dt), gr = this.geo(1, earR, pitch, dt);
     const mix = (g, s) => (g == null ? s : 0.7 * g + 0.3 * s);
     let c = [mix(gl, sl), mix(gr, sr)];
-    // the two eyes drawn together unless one truly winks
-    const w = Math.max(0, Math.min(1, (Math.abs(c[0] - c[1]) - 0.25) / 0.35)), m = (c[0] + c[1]) / 2;
+    const own = [...c]; // each eye's own closure, before the two are drawn together
+    // Two eyes that differ only a little are drawn together (no stray half-winks): fully under a gap of 0.15,
+    // not at all from 0.35. (1.0a5–1.0a8: under 0.25, and not at all only from 0.6, which pulled the open eye of
+    // a wink towards the shut one.)
+    const gap = Math.abs(c[0] - c[1]), w = Math.max(0, Math.min(1, (gap - 0.15) / 0.2)), m = (c[0] + c[1]) / 2;
     c = c.map((x) => m + (x - m) * w);
+    // The two eyes as a pair (CCNV 1.0a9). Most people half-squint the other eye when they wink, and that squint
+    // plus the tracker's noise kept pushing the open eye over the "shut" line (1.0a8 shut both eyes on a wink).
+    // - An eye shuts above 0.6 and opens again below 0.35 (hysteresis), as before.
+    // - When one eye shuts while the other is still below 0.5, it is a wink: the other eye is held open (shown
+    //   fully open, its squint hidden) until it passes 0.85 (truly shut too), or until the winking eye opens.
+    //   Both tests use each eye's own closure, before the two are drawn together.
+    // - A blink closes both eyes within a frame or two, so the second eye passes 0.85 at once and joins.
+    for (let i = 0; i < 2; i++) {
+      const o = 1 - i;
+      if (this.shut[i] && c[i] < 0.35) { this.shut[i] = false; this.held[o] = false; }
+      else if (!this.shut[i] && !this.held[i] && c[i] > 0.6) { this.shut[i] = true; if (!this.shut[o] && own[o] < 0.5) this.held[o] = true; }
+      else if (this.held[i] && own[i] > 0.85) { this.held[i] = false; this.shut[i] = true; }
+    }
     return c.map((x, i) => {
-      if (this.shut[i] ? x < 0.35 : x > 0.6) this.shut[i] = !this.shut[i];
       if (this.shut[i]) return 1;
+      if (this.held[i]) return 0;
       return x < 0.3 ? 0 : Math.min(0.6, x);
     });
   }

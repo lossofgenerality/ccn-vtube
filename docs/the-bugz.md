@@ -1,8 +1,35 @@
 # The Bugz
 
-*CCN VTube (CCNV) · Opened 29 November 2026, 08:14, at the owner's request · Updated 29 November 2026, 14:30*
+*CCN VTube (CCNV) · Opened 29 November 2026, 08:14, at the owner's request · Updated 29 November 2026, 14:45*
 
 1. **What this document is.** The log of CCN VTube's bugs: what the owner saw, what caused it, how it was fixed, how the fix was checked, and what was learnt. Newest first. Each bug keeps its number for good.
+
+## Bug 9. A left wink closing both eyes
+
+46. **Reported** by the owner, 29 November 2026, 14:23, on CCNV 1.0a8:
+
+   > if I close my left eye it closes both eyes, right eye is correct. Seems the head jitter has stopped
+
+   (Bug 8, the head, confirmed fixed by the owner in the same message.)
+
+47. **Affected:** CCNV 1.0a5 to 1.0a8; worst from 1.0a7, whose hysteresis locked a crossing eye shut.
+
+48. **Cause.** Most people half-squint the other eye when they wink, and many squint one side more than the other: the owner's open eye squints more on a left wink. The app drew two eyes together unless they differed by over 0.6, and shut an eye above 0.6: the open eye's squint, pulled towards the shut eye and shaken by the tracker's noise, crossed the line and was locked shut. In simulation, with the open eye squinting 80 % of the way, a wink shut both eyes (the open eye shown 0.54 to 0.71 closed on average, at times fully).
+
+49. **Fix**, CCNV 1.0a9: the eyes are treated as a pair. When one eye shuts while the other is still clearly open, it is a wink: the open eye is held open, its squint hidden, unless it truly shuts too (above 0.85). A blink still closes both, since the second eye passes 0.85 at once. The pull between the two eyes now ends at a gap of 0.35 instead of 0.6.
+
+50. **Checked** in simulation, the open eye squinting by 0, 50, 80 and 100 %: mean closure shown on the open eye during a wink:
+
+| Open eye squinting | 1.0a8 (left / right wink) | 1.0a9 |
+|---|---|---|
+| 0 % | 0 / 0 | 0 / 0 |
+| 50 % | 0.03 / 0.06 | 0 / 0 |
+| 80 % | 0.54 / 0.71 | 0 / 0 |
+| 100 % (as shut as the winking eye) | 1 / 1 | 0.97 / 0 |
+
+   Blinks still close both eyes fully; eyes held shut, looking down and the bent head unchanged.
+
+51. **Status:** fixed in CCNV 1.0a9; awaiting the owner's live test. If a left wink still closes both, a recording with **Record tracking data** (winking left, then right, then blinking) will show how far the owner's open eye squints.
 
 ## Bug 8. The head still jittering when bent far down (Bug 6, reopened)
 
@@ -30,7 +57,7 @@
 | Largest change between two frames | 26° | 3.1° |
 | Frames changing by more than 3° | 8.3 % | 0.1 % |
 
-44. **Status:** fixed in CCNV 1.0a8; awaiting the owner's live test. If it persists, a recording from **Record tracking data** decides the next step.
+44. **Status:** fixed in CCNV 1.0a8; **confirmed by the owner**, 14:23 ("Seems the head jitter has stopped"). If it persists, a recording from **Record tracking data** decides the next step.
 
 45. **Lesson:** a guard that accepts a jump once it repeats will accept a reading that flips back and forth; a median over a short window is the sound way to drop outliers. And past a point, simulations should give way to the owner's real data: hence the recorder.
 

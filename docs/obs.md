@@ -1,6 +1,6 @@
 # Streaming CCN VTube with OBS
 
-*CCNV 1.0a8 · Updated 29 November 2026, 14:30*
+*CCNV 1.0a9 · Updated 29 November 2026, 14:45*
 
 1. **The OBS view.** The page with `?view=obs` shows the avatar alone, without controls. Its address is made by **Open the OBS view** or **Copy its address**, and carries the avatar kind and background, for example `…/ccn-vtube/?view=obs&avatar=3d&bg=transparent`. In the OBS view, double-click (or press H or Esc) to show the controls; do the same to hide them.
 
