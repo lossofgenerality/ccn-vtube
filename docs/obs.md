@@ -46,7 +46,7 @@
 
    6.1. choose the effect, switch the microphone on, and tick **Play my changed voice**; wear headphones;
 
-   6.2. in OBS, mute or remove your usual microphone source, and capture the page's sound instead: with a **Browser Source** (way three), tick **Control audio via OBS**; with **Window Capture** (way two), add **Application Audio Capture** (Windows) or **macOS Screen Capture** with audio (macOS 13 and later), and choose the browser;
+   6.2. in OBS, mute or remove your usual microphone source, and capture the page's sound instead: with a **Browser Source** (way two, section 3), tick **Control audio via OBS**; with **Window Capture** (way one, section 2), add **Application Audio Capture** (Windows) or **macOS Screen Capture** with audio (macOS 13 and later), and choose the browser;
 
    6.3. the changed voice is a few hundredths of a second behind your mouth; if the lips look early, add the same delay to the video in OBS (Advanced Audio Properties, Sync Offset).
 
