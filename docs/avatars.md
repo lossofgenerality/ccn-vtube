@@ -10,7 +10,15 @@
 
    2.1a. **Or find one ready-made.** Under 3D, **Find a VRM character** opens **VRoid Hub** (pixiv's site of VRM characters), **Booth** (pixiv's shop, searched for VRM) and **VRoid Studio**, each in a new tab. Download the `.vrm` file there, then load it here. Each model's page states what its author allows (for example streaming, commercial use, changes): check that streaming is permitted before using a model on a stream.
 
-   2.2. In CCN VTube: 3D → **Load my VRM model**. It is kept on that device until **Use the built-in sample** is pressed.
+   2.2. **My characters** (from CCNV 1.0a10). In CCN VTube, under 3D, every model you add is kept on the device in a list, beside the built-in sample; press a name to use it, ✕ to remove it from the device, or switch with the keys `[` and `]`, during a stream too. Add models in any of three ways:
+
+      2.2.1. **Add VRM models**: choose one or several `.vrm` files;
+
+      2.2.2. **drop** `.vrm` files onto the stage;
+
+      2.2.3. **a web address** of a `.vrm` file, in the box under the list. The address must let other sites read it (CORS): a file in a GitHub repository published on GitHub Pages works (for example `https://lossofgenerality.github.io/<repo>/model.vrm`); VRoid Hub's and most shops' download links do not, so download the file there and add it from your device.
+
+   2.2a. **For an OBS Browser Source**, which cannot reach your files, put the model at a web address and add `&vrm=<address>` to the OBS view's address; **Copy its address** does this by itself when the chosen model came from an address. Check first that the model's licence allows it to be published at an address.
 
    2.3. What moves: head, neck and spine; blinks for each eye; the mouth shapes aa, ih, ou, ee and oh; gaze; and the expressions happy, angry, sad, surprised and relaxed, where the model has them.
 

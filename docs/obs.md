@@ -22,7 +22,7 @@
 
    3.2. Sources → + → **Browser**; URL: the OBS view address with `bg=transparent`; width 1280, height 720 (or 1920 × 1080); tick **Control audio via OBS** only if the microphone is wanted through OBS.
 
-   3.3. This source tracks the camera itself. A VRM model or 2D artwork is loaded into it once: right-click the source → **Interact**, double-click the stage to show the controls, load the file. It is remembered by that source afterwards.
+   3.3. This source tracks the camera itself. A model is loaded into it in one of two ways: **by address** (from CCNV 1.0a10): put the `.vrm` at a web address that allows other sites to read it (for example on GitHub Pages), add it in the main window by that address, then **Copy its address**: the OBS view's address then carries `&vrm=<address>`, and the source fetches the model each time it starts; or **by hand**: right-click the source → **Interact**, double-click the stage to show the controls, and add the file; it is remembered by that source afterwards. 2D artwork is loaded by hand in the same way.
 
    3.4. On Windows, a camera can usually be used by one program at a time: close the camera in the main CCN VTube window first.
 
