@@ -1,6 +1,6 @@
 # CCN VTube: reference of every function
 
-*CCNV 1.0a5 · Updated 29 November 2026, 08:30*
+*CCNV 1.0a6 · Updated 29 November 2026, 08:35*
 *By Dara O Shayda and Hikari Noor Hoshino (星野ヌール) · AI System Programming Laboratory*
 
 1. **What this document is.** Every function, method, event handler and message of CCN VTube, file by file, with what it takes, what it gives back, what it changes, and who calls it. Angles are in radians and times in seconds unless a name says `Ms`. "Pose" and "expression weights" are defined once in section 2 and used throughout.
@@ -27,11 +27,11 @@
 
    3.1. **`MODEL_URL`** (constant): the address of Google's `face_landmarker.task` (float16). Kept by the service worker after the first download.
 
-   3.2. **`class BlinkCalibrator`**: eye closure calibrated to each face while it is tracked (CCNV 1.0a5, replacing the fixed thresholds of 1.0a2–1.0a4, which made some faces squint at rest and flicker).
+   3.2. **`class BlinkCalibrator`**: eye closure calibrated to each face while it is tracked (CCNV 1.0a6; the fixed thresholds of 1.0a2–1.0a4 made eyes squint and flicker, and the first calibration of 1.0a5 still let a noisy face's eyes twitch).
 
-      3.2.1. Fields: `floor` (each eye's resting score) and `ceil` (each eye's shut score), starting at 0.15 and 0.6.
+      3.2.1. Fields, per eye: `mu` and `v`, the running mean and variance of the open-eye score (its resting level and how much it trembles there); `ceil`, the shut level; `high`, how long the score has been held above rest.
 
-      3.2.2. **`closure(i, v, dt)`** → 0 … 1 for eye `i` (0 left, 1 right) from its raw score `v`. The floor follows lower scores quickly (k = 4) and rises only slowly (k = 0.05, about 20 s); the ceiling follows higher scores quickly (k = 10) and sinks only slowly (k = 0.017, about 60 s); the floor is kept within 0.01 … 0.5 and the ceiling at least 0.25 above it. The eye begins to close one third of the way from floor to ceiling, and is shut at nine-tenths, with a smooth step between: the trembling of the score at rest never reaches the avatar.
+      3.2.2. **`closure(i, v, dt)`** → 0 … 1 for eye `i` (0 left, 1 right) from its raw score `v`. A score below the resting level plus the larger of 0.12 and three spreads counts as resting and updates the mean and variance (k = 0.5, about 2 s; the spread kept between 0.02 and 0.1). A score held above that for over 1.5 s is taken as a new resting level (k = 1), since no blink lasts so long. The shut level follows higher scores at once (k = 10) and sinks over about a minute (k = 0.017), at least 0.25 above rest. The eye starts to close at the resting level plus the larger of four spreads and 0.3 of the way to shut, and is shut at nine-tenths of the way, with a smooth step; closures under 0.12 count as none.
 
       3.2.3. **`update(l, r, dt)`** → `[left, right]`. When the two closures differ by less than 0.25 they are drawn to their mean (no stray half-winks); from 0.6 apart each eye keeps its own (a real wink).
 
@@ -55,7 +55,7 @@
 
    3.7. **Smoothing.**
 
-      3.7.1. **`class PoseFilter`**: one One Euro filter per channel of the pose. **`new PoseFilter(steady)`** and **`setSteadiness(steady)`**: `steady` 0 … 1 (the **Steadiness** slider, default 0.5) lowers every minimum cut-off by up to 80 %. Base settings (minimum cut-off in Hz, beta): head 1.6, 0.6; gaze 1.2, 0.4; blinks 8, 4 (blinks must stay quick); mouth, smile and brows 3.5, 2. **`apply(p, dt)`** → the filtered pose; then a dead zone: mouth shapes and brows below 0.06 count as 0, so a resting mouth and brows stay still.
+      3.7.1. **`class PoseFilter`**: one One Euro filter per channel of the pose. **`new PoseFilter(steady)`** and **`setSteadiness(steady)`**: `steady` 0 … 1 (the **Steadiness** slider, default 0.5) lowers every minimum cut-off by up to 80 %. Base settings (minimum cut-off in Hz, beta): head 1.6, 0.6; gaze 0.8, 0.3; blinks 5, 3 (still quick, since beta raises the cut-off as the eye moves); mouth, smile and brows 3.5, 2. **`apply(p, dt)`** → the filtered pose; then dead zones: mouth shapes and brows below 0.06 count as 0, and gaze within 0.12 of centre counts as looking ahead (beyond it, rescaled), so a resting face and resting eyes stay still.
 
       3.7.2. **`smoothPose(cur, target, dt)`** → a new pose eased from `cur` towards `target` (k = 16 for head and gaze, 28 for the face); used by the frame loop to pass gently between sources (camera, demo, the other window, idle).
 
@@ -129,7 +129,7 @@
 
       5.10.2. Expressions: `aa`, `ih`, `ou`, `ee`, `oh`; `happy` is the larger of the chosen weight and `smileToHappy(smile)`; `blinkLeft` and `blinkRight` are reduced as Happy grows (to nothing at two-thirds), because a VRoid model's Happy already closes the eyes and a blink on top squeezes them and distorts the face; `angry`, `sad`, `surprised`, `relaxed` from the weights. Names a model lacks are ignored by three-vrm.
 
-      5.10.3. Gaze: look-at yaw `gazeX` × 20° and pitch `gazeY` × 15°. Then `vrm.update(dt)` (spring bones, constraints, expressions).
+      5.10.3. Gaze: look-at yaw `gazeX` × 14° and pitch `gazeY` × 10° (20° and 15° before CCNV 1.0a6, which magnified the irises' trembling). Then `vrm.update(dt)` (spring bones, constraints, expressions).
 
    5.11. **`updateSample(p, expr, breathe)`** (internal):
 
@@ -255,17 +255,25 @@
 
       8.24.4. **The button, Install CCN VTube** (always at the top of the controls): opens the browser's offer when there is one, hiding itself if accepted; otherwise shows `installHelp()` for 9 s.
 
-      8.24.5. Registers `sw.js` (not when opened as a file).
+      8.24.5. Registers `sw.js` with `updateViaCache: 'none'` (not when opened as a file).
+
+   8.25. **Updates** (CCNV 1.0a6). An installed app on a phone is usually resumed rather than restarted, so before 1.0a6 it could run an old release for days.
+
+      8.25.1. **`checkForUpdate(manual)`**: asks the browser to fetch `sw.js` afresh (`registration.update()`). Every release changes `sw.js`, so a new release means a new service worker, which installs and takes over. Called whenever the app is opened or brought back to the screen (`visibilitychange`), every 30 minutes, and by **Check for updates** (section 7 of the controls), which then says either that a new version is downloading or that this is the latest, naming the version.
+
+      8.25.2. **`controllerchange`**: when a new service worker takes over a page that already had one (not on the first visit), **`showUpdate()`** shows the bar *A new version of CCN VTube is ready* with **Update now**. Never in the OBS view, and the app never reloads by itself: that could cut a stream or a recording.
+
+      8.25.3. **Update now**: reloads the page into the new release, unless a recording is running (then it asks to stop the recording first).
 
 9. **`sw.js`: the service worker.**
 
-   9.1. **`CACHE`**: the cache's name, changed with each release (`ccn-vtube-2026-11-29T0830`), so a new release replaces the old files. **`SHELL`**: the app's files kept for offline use.
+   9.1. **`CACHE`**: the cache's name, changed with each release (`ccn-vtube-2026-11-29T0835`), so a new release replaces the old files. **`SHELL`**: the app's files kept for offline use.
 
-   9.2. **`install`**: stores every file in `SHELL`, then takes over at once.
+   9.2. **`install`**: stores every file in `SHELL`, fetched past the browser's own cache, then takes over at once.
 
    9.3. **`activate`**: deletes the caches of earlier releases (never the face model's cache), then serves the open pages.
 
-   9.4. **`fetch`**: the face model (`storage.googleapis.com`, `.task`): from the cache `ccn-vtube-model` first, else downloaded and kept. The app's own files: from the network first (a new release arrives at the next start), stored as they come; from the cache when offline. Other addresses pass by untouched.
+   9.4. **`fetch`**: the face model (`storage.googleapis.com`, `.task`): from the cache `ccn-vtube-model` first, else downloaded and kept. The app's own files: from the network first, past the browser's own cache (`cache: 'no-cache'`: GitHub Pages lets browsers keep files for 10 minutes), stored as they come; from the cache when offline. Other addresses pass by untouched.
 
 10. **`index.html` and `src/style.css`.** The page holds the stage (the canvas, the camera preview, the message line and the corner badges) and the six-section control panel, which includes, under 3D, **Find a VRM character**: plain links to VRoid Hub, Booth (searched for VRM) and VRoid Studio, opening in new tabs, with no code of their own (CCNV 1.0a4); the import map names `three`, `three/addons/` and `@pixiv/three-vrm` in `vendor/`. The style sheet sets the dark CCN colours, the stage above the panel on screens narrower than 760 pixels, and the OBS view's transparent page with the panel hidden.
 

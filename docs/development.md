@@ -1,6 +1,6 @@
 # CCN VTube: development notes
 
-*CCNV 1.0a5 · Updated 29 November 2026, 08:30*
+*CCNV 1.0a6 · Updated 29 November 2026, 08:35*
 
 1. **The arrangement.** One page, `index.html`, with ES modules and no build step.
 
@@ -22,7 +22,7 @@
 
 3. **Adding a renderer** (for example a Live2D one): give it `canvas`, `setSize(w, h, pixelRatio)`, `update(pose, expr, dt)` and `render()`, as the two present renderers have, and add it to the avatar choice in `app.js`.
 
-4. **Testing.** Live camera testing is done by the owner. Development tests run in headless Chrome with `?demo=1` (synthetic motion), a fake camera, a sample VRM model and sample PNG layers; the pose arithmetic is checked with a synthetic Face Landmarker result (a 0.3 rad turn gives yaw 0.300, and −0.300 mirrored). Since CCNV 1.0a5, jitter is checked with 40 s of a simulated noisy face (resting blink score 0.30 ± 0.06, head tremor ± 0.03 rad, resting smile 0.35 ± 0.1, blinks every 4 s, one wink): the eyes must rest open and still, a resting smile must give no Happy, every blink must shut fully and the wink must stay one-sided.
+4. **Testing.** Live camera testing is done by the owner. Development tests run in headless Chrome with `?demo=1` (synthetic motion), a fake camera, a sample VRM model and sample PNG layers; the pose arithmetic is checked with a synthetic Face Landmarker result (a 0.3 rad turn gives yaw 0.300, and −0.300 mirrored). Since CCNV 1.0a5, jitter is checked with 40 s of a simulated noisy face (resting blink score 0.30 ± 0.06, head tremor ± 0.03 rad, resting smile 0.35 ± 0.1, blinks every 4 s, one wink): the eyes must rest open and still, a resting smile must give no Happy, every blink must shut fully and the wink must stay one-sided. Since CCNV 1.0a6 it runs 60 s on three faces (steady: resting score 0.25 ± 0.04; noisy: 0.30 ± 0.08; noisy with sudden spikes of 0.15 in 3 % of frames, resting at 0.35), counting the frames in which a resting eye shows any closure, and the trembling of the irises. Updates are tested by serving the app, letting its service worker install, changing `sw.js` and `index.html` behind it, bringing the page back to the screen, and checking that the update bar appears and that **Update now** brings the new version.
 
 5. **Updating the vendored libraries.** `npm i three @pixiv/three-vrm @mediapipe/tasks-vision`, then copy the files listed in `NOTICE.md` into `vendor/`, and change the cache name in `sw.js`.
 

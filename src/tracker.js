@@ -9,30 +9,40 @@ export const MODEL_URL =
 
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 
-/** Eye closure, calibrated to each face as it is tracked.
+/** Eye closure, calibrated to each face as it is tracked (CCNV 1.0a6).
  *  MediaPipe's blink score differs from face to face, camera to camera and light to light: open eyes may rest
- *  anywhere from about 0.05 to 0.4, and shut eyes reach anywhere from about 0.5 to 0.95. A fixed threshold
- *  (CCNV 1.0a2–1.0a4) made some faces squint at rest and flicker. Here each eye keeps two levels:
- *  - its resting level (the floor), which follows lower scores quickly and rises only slowly (about 20 s);
- *  - its shut level (the ceiling), which follows higher scores quickly and sinks only slowly (about 60 s).
- *  An eye begins to close a third of the way from floor to ceiling, and is shut at nine-tenths of the way,
- *  so the small trembling of the score at rest never reaches the avatar. Two eyes that differ only a little
- *  are drawn together (no stray half-winks); a real wink is kept. */
+ *  anywhere from about 0.05 to 0.4, shut eyes reach anywhere from about 0.5 to 0.95, and the score trembles at
+ *  rest by a few hundredths on a steady face and by a tenth on a noisy one. Each eye therefore learns:
+ *  - its resting level and how much it trembles there (a running mean and spread of the open-eye scores, over
+ *    about 2 s; a score held high for over 1.5 s is taken as a new resting level, since no blink lasts so long);
+ *  - its shut level (follows higher scores at once, sinks back over about a minute).
+ *  The eye begins to close only above the resting level plus four times its trembling (and at least 0.3 of the
+ *  way to shut), and is shut at nine-tenths of the way. Closures under 0.12 are taken as none. Two eyes that
+ *  differ only a little are drawn together; a real wink is kept. */
 export class BlinkCalibrator {
-  constructor() { this.floor = [0.15, 0.15]; this.ceil = [0.6, 0.6]; }
+  constructor() { this.mu = [0.15, 0.15]; this.v = [0.0009, 0.0009]; this.ceil = [0.6, 0.6]; this.high = [0, 0]; }
   closure(i, v, dt) {
-    const f = this.floor, c = this.ceil, k = (rate) => 1 - Math.exp(-dt * rate);
-    f[i] += (v - f[i]) * (v < f[i] ? k(4) : k(0.05));
+    const k = (rate) => 1 - Math.exp(-dt * rate);
+    let sd = Math.sqrt(this.v[i]);
+    const resting = v < this.mu[i] + Math.max(0.12, 3 * sd);
+    this.high[i] = resting ? 0 : this.high[i] + dt;
+    if (resting || this.high[i] > 1.5) {
+      const d = v - this.mu[i], rate = resting ? 0.5 : 1;
+      this.mu[i] += d * k(rate); this.v[i] += (d * d - this.v[i]) * k(rate);
+      this.v[i] = Math.max(0.0004, Math.min(0.01, this.v[i])); sd = Math.sqrt(this.v[i]);
+    }
+    const c = this.ceil;
     c[i] += (v - c[i]) * (v > c[i] ? k(10) : k(0.017));
-    f[i] = Math.max(0.01, Math.min(0.5, f[i]));
-    c[i] = Math.max(f[i] + 0.25, Math.min(1, c[i]));
-    const span = c[i] - f[i];
-    const x = Math.max(0, Math.min(1, (v - f[i] - span / 3) / (span * (0.9 - 1 / 3))));
-    return x * x * (3 - 2 * x);
+    c[i] = Math.max(this.mu[i] + 0.25, Math.min(1, c[i]));
+    const span = c[i] - this.mu[i];
+    const start = this.mu[i] + Math.max(4 * sd, 0.3 * span), full = c[i] - 0.1 * span;
+    let x = Math.max(0, Math.min(1, (v - start) / Math.max(0.05, full - start)));
+    x = x * x * (3 - 2 * x);
+    return x < 0.12 ? 0 : x;
   }
   /** Raw left and right scores → closures 0 (open) … 1 (shut). */
   update(l, r, dt) {
-    let a = this.closure(0, l, dt), b = this.closure(1, r, dt);
+    const a = this.closure(0, l, dt), b = this.closure(1, r, dt);
     const w = Math.max(0, Math.min(1, (Math.abs(a - b) - 0.25) / 0.35)); // 0: draw together … 1: a real wink
     const m = (a + b) / 2;
     return [m + (a - m) * w, m + (b - m) * w];
@@ -113,8 +123,8 @@ export class PoseFilter {
     const m = 1 - 0.8 * s; // minimum cut-off falls as steadiness rises
     const make = (minCutoff, beta) => new OneEuro(minCutoff * m, beta);
     for (const k of HEAD) this.f[k] = make(1.6, 0.6);
-    for (const k of GAZE) this.f[k] = make(1.2, 0.4);
-    for (const k of FACE) this.f[k] = make(k.startsWith('blink') ? 8 : 3.5, k.startsWith('blink') ? 4 : 2);
+    for (const k of GAZE) this.f[k] = make(0.8, 0.3);
+    for (const k of FACE) this.f[k] = make(k.startsWith('blink') ? 5 : 3.5, k.startsWith('blink') ? 3 : 2);
   }
   apply(p, dt) {
     const out = { ...p };
@@ -122,6 +132,8 @@ export class PoseFilter {
     for (const k of [...HEAD, ...GAZE, ...FACE]) out[k] = this.f[k].filter(p[k], dt);
     // tiny values are noise: a dead zone keeps a resting mouth and brows still
     for (const k of ['aa', 'ih', 'ou', 'ee', 'oh', 'browUp', 'browDown']) out[k] = out[k] < 0.06 ? 0 : (out[k] - 0.06) / 0.94;
+    // the irises: glances under about an eighth of the way are trembling, not looking
+    for (const k of GAZE) { const a = Math.abs(out[k]); out[k] = a < 0.12 ? 0 : Math.sign(out[k]) * (a - 0.12) / 0.88; }
     return out;
   }
 }

@@ -28,6 +28,7 @@
     <canvas id="stage" aria-label="Avatar stage"></canvas>
     <video id="camPreview" playsinline muted hidden></video>
     <div id="toast" role="status" aria-live="polite" hidden></div>
+    <div id="updateBar" role="alert" hidden><span>A new version of CCN VTube is ready.</span> <button id="updateBtn" class="primary">Update now</button></div>
     <div id="hud"><span id="fps">– fps</span><span id="trackState">camera off</span><span id="fastBadge" hidden>fast mode</span><span id="recBadge" hidden>● REC</span></div>
   </main>
 
@@ -141,9 +142,15 @@
       </label>
     </section>
 
+    <section>
+      <h2>7. Updates</h2>
+      <p class="small">This is <b id="versionName">CCNV 1.0a6</b>. The app looks for a new version whenever it is opened or brought back to the screen, and every half hour.</p>
+      <button id="checkUpdate">Check for updates</button>
+    </section>
+
     <footer>
       <p class="small">Everything runs on this device: no camera image, sound or model leaves it.</p>
-      <p class="small">CCNV 1.0a5 · Updated <span id="updated">29 November 2026, 08:30</span></p>
+      <p class="small">CCNV 1.0a6 · Updated <span id="updated">29 November 2026, 08:35</span></p>
       <p class="small">© Computational Classnotes · CC BY-NC-SA 4.0</p>
     </footer>
   </aside>

@@ -159,7 +159,7 @@ export class Renderer3D {
       em.setValue('happy', happy);
       for (const e of EXPRESSIONS) if (e !== 'happy') em.setValue(e, expr[e] || 0);
     }
-    if (this.vrm.lookAt) { this.vrm.lookAt.yaw = p.gazeX * 20; this.vrm.lookAt.pitch = p.gazeY * 15; }
+    if (this.vrm.lookAt) { this.vrm.lookAt.yaw = p.gazeX * 14; this.vrm.lookAt.pitch = p.gazeY * 10; }
     this.vrm.update(dt);
   }
   updateSample(p, expr, breathe) {

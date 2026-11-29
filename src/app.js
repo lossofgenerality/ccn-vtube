@@ -241,7 +241,30 @@ $('installBtn').onclick = async () => {
   if (deferred) { deferred.prompt(); const c = await deferred.userChoice; deferred = null; if (c.outcome === 'accepted') $('installBtn').hidden = true; }
   else toast(installHelp(), 9000);
 };
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch((e) => console.warn(e));
+
+/* ---------- updates ---------- */
+// An installed app on a phone is usually resumed, not restarted, so it can run an old release for days.
+// It therefore asks for a new service worker whenever it is opened or brought back to the screen, and every
+// half hour; each release changes sw.js, so a new release means a new service worker. When the new one takes
+// over, the app offers "Update now" (it never reloads by itself: that could cut a stream or a recording).
+let swReg = null, reloading = false;
+function showUpdate() { if (!OBS) $('updateBar').hidden = false; }
+async function checkForUpdate(manual) {
+  if (!swReg) { if (manual) toast('Updates are checked only when the app is served from the web.'); return; }
+  try {
+    await swReg.update();
+    if (manual) toast(swReg.installing || swReg.waiting ? 'A new version is downloading…' : `You have the latest version, ${$('versionName').textContent}.`);
+  } catch (e) { if (manual) toast('Could not check for updates: no connection?'); }
+}
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  const hadController = !!navigator.serviceWorker.controller; // false on the very first visit: nothing to update
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((r) => { swReg = r; }).catch((e) => console.warn(e));
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !reloading) showUpdate(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(false); });
+  setInterval(() => checkForUpdate(false), 30 * 60 * 1000);
+}
+$('updateBtn').onclick = () => { if (recorder) { toast('Stop the recording first, then update.'); return; } reloading = true; location.reload(); };
+$('checkUpdate').onclick = () => checkForUpdate(true);
 
 /* ---------- start ---------- */
 reflect(); resize(); restoreFiles();

@@ -1,6 +1,6 @@
 # CCN VTube on computers, phones and tablets
 
-*CCNV 1.0a5 · Updated 29 November 2026, 08:30*
+*CCNV 1.0a6 · Updated 29 November 2026, 08:35*
 
 1. **The decision.** CCN VTube follows CCN's rule for every app (`common/app-delivery.md` in GitHub ccn-hoshino-and-colleagues): one installable web app, no store builds unless the owner says so. It needs no CCN Cloud kernel: tracking, drawing and recording all run on the device.
 
@@ -17,6 +17,8 @@
    2.4. **Mac Safari:** File → **Add to Dock**.
 
    2.5. The first visit needs an internet connection, to fetch the face model; afterwards the app opens offline.
+
+2.6. **Updates** (from CCNV 1.0a6). The installed app looks for a new version whenever it is opened or brought back to the screen, and every half hour; when one is ready, a bar offers **Update now**. **Check for updates**, in section 7 of the controls, asks at once and names the version you have. An app installed before 1.0a6 cannot do this yet: close it completely (swipe it away from the recent apps) and open it twice, or remove it and install it again (on iPhone, removing it also clears the model, artwork and settings it kept).
 
 3. **Allowing the camera and microphone.** The browser asks once, on **Start camera** and **Microphone on**. If it was refused, allow it again in the site settings (the padlock in the address bar; on iPhone, Settings → Safari → Camera and Microphone).
 
