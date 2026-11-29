@@ -3,7 +3,7 @@
 
 const KEY = 'ccn-vtube-settings';
 export const DEFAULTS = { mode: '3d', src2d: 'builtin', bg: 'transparent', mirror: true, showCam: false, demo: false,
-  micGain: 2.5, steady: 0.5, zoom: 1, height: 0, fast: 'auto', sparkles: false };
+  micGain: 2.5, steady: 0.5, zoom: 1, height: 0, fast: 'auto', sparkles: false, vrmId: null };
 
 export function loadSettings() {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { return { ...DEFAULTS }; }

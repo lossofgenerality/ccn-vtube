@@ -1,6 +1,6 @@
 # CCN VTube: reference of every function
 
-*CCNV 1.0a9 · Updated 29 November 2026, 14:28*
+*CCNV 1.0a10 · Updated 29 November 2026, 15:50*
 *By Dara O Shayda and Hikari Noor Hoshino (星野ヌール) · AI System Programming Laboratory*
 
 1. **What this document is.** Every function, method, event handler and message of CCN VTube, file by file, with what it takes, what it gives back, what it changes, and who calls it. Angles are in radians and times in seconds unless a name says `Ms`. "Pose" and "expression weights" are defined once in section 2 and used throughout.
@@ -295,7 +295,7 @@
 
 9. **`sw.js`: the service worker.**
 
-   9.1. **`CACHE`**: the cache's name, changed with each release (`ccn-vtube-2026-11-29T1428`), so a new release replaces the old files. **`SHELL`**: the app's files kept for offline use.
+   9.1. **`CACHE`**: the cache's name, changed with each release (`ccn-vtube-2026-11-29T1550`), so a new release replaces the old files. **`SHELL`**: the app's files kept for offline use.
 
    9.2. **`install`**: stores every file in `SHELL`, fetched past the browser's own cache, then takes over at once.
 

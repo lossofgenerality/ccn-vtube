@@ -1,6 +1,6 @@
 # CCN VTube: development notes
 
-*CCNV 1.0a9 · Updated 29 November 2026, 14:28*
+*CCNV 1.0a10 · Updated 29 November 2026, 15:50*
 
 1. **The arrangement.** One page, `index.html`, with ES modules and no build step.
 

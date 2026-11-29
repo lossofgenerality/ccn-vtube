@@ -1,6 +1,6 @@
 // CCN VTube · service worker: the app's own files, and the face model, kept for offline use
 // © Computational Classnotes · CC BY-NC-SA 4.0
-const CACHE = 'ccn-vtube-2026-11-29T1428';
+const CACHE = 'ccn-vtube-2026-11-29T1550';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'src/style.css', 'src/app.js', 'src/tracker.js', 'src/audio.js',
   'src/render3d.js', 'src/render2d.js', 'src/store.js',

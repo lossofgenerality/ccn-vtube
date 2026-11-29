@@ -46,9 +46,11 @@
         <button data-mode="2d">2D</button>
       </div>
       <div id="opts3d">
-        <label class="file">Load my VRM model (.vrm)<input type="file" id="vrmFile" accept=".vrm,.glb"></label>
         <p class="small" id="vrmName">Using the built-in CCN sample avatar.</p>
-        <button id="useSample3d" class="ghost">Use the built-in sample</button>
+        <p class="small"><b>My characters</b> (kept on this device; keys [ and ] switch between them):</p>
+        <ul id="vrmList" class="library"></ul>
+        <label class="file">Add VRM models (.vrm), or drop them on the stage<input type="file" id="vrmFile" accept=".vrm,.glb" multiple></label>
+        <div class="urlrow"><input type="url" id="vrmUrl" placeholder="…or a web address of a .vrm file" aria-label="Web address of a VRM model"><button id="vrmUrlBtn">Add</button></div>
         <div class="hubs">
           <p class="small"><b>Find a VRM character</b> (opens in a new tab; download the .vrm, then load it above):</p>
           <a href="https://hub.vroid.com/en" target="_blank" rel="noopener">VRoid Hub</a>
@@ -144,7 +146,7 @@
 
     <section>
       <h2>7. Updates</h2>
-      <p class="small">This is <b id="versionName">CCNV 1.0a9</b>. The app looks for a new version whenever it is opened or brought back to the screen, and every half hour.</p>
+      <p class="small">This is <b id="versionName">CCNV 1.0a10</b>. The app looks for a new version whenever it is opened or brought back to the screen, and every half hour.</p>
       <button id="checkUpdate">Check for updates</button>
     </section>
 
@@ -156,7 +158,7 @@
 
     <footer>
       <p class="small">Everything runs on this device: no camera image, sound or model leaves it.</p>
-      <p class="small">CCNV 1.0a9 · Updated <span id="updated">29 November 2026, 14:28</span></p>
+      <p class="small">CCNV 1.0a10 · Updated <span id="updated">29 November 2026, 15:50</span></p>
       <p class="small">© Computational Classnotes · CC BY-NC-SA 4.0</p>
     </footer>
   </aside>

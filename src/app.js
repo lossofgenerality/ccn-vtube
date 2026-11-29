@@ -119,15 +119,81 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 
-/* ---------- avatar files ---------- */
-async function loadVRMBuffer(buf, name, keep) {
-  try { await r3.loadVRM(buf); $('vrmName').textContent = `Using ${name}.`; if (keep) { await putFile('vrm', { name, buf }); if (chan) chan.postMessage({ type: 'reload' }); } }
-  catch (e) { console.error(e); toast(`That model could not be opened: ${e.message}`); }
+/* ---------- avatar files: the character library (CCNV 1.0a10) ---------- */
+// Several VRM models are kept on this device (IndexedDB): their list under 'vrmList' ({ id, name, size, added,
+// url }), and each model's bytes under 'vrm:<id>'. The chosen one is s.vrmId (null: the built-in sample).
+// A model may come from a file, from a file dropped on the stage, or from a web address (?vrm=<address>, or
+// the address box), which an OBS Browser Source can use, since it cannot reach the user's files.
+let library = [], vrmFromURL = null; // vrmFromURL: the address of the model now shown, when it came from one
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+async function saveList() { await putFile('vrmList', library); }
+function sizeText(n) { return n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`; }
+async function showVRM(id) {
+  if (!id) { r3.unloadVRM(); vrmFromURL = null; $('vrmName').textContent = 'Using the built-in CCN sample avatar.'; return true; }
+  const item = library.find((x) => x.id === id), rec = item && await getFile('vrm:' + id);
+  if (!rec) { toast('That character is no longer on this device.'); return false; }
+  try { await r3.loadVRM(rec.buf); vrmFromURL = item.url || null; $('vrmName').textContent = `Using ${item.name}.`; return true; }
+  catch (e) { console.error(e); toast(`That model could not be opened: ${e.message}`); return false; }
 }
+async function chooseVRM(id) {
+  if (await showVRM(id)) { s.vrmId = id; s.mode = '3d'; persist(); if (chan) chan.postMessage({ type: 'useVRM', id }); reflect(); showLibrary(); }
+}
+/** Adds a model to the library and shows it. `buf` is its bytes; `url` its web address, if it came from one. */
+async function addVRM(buf, name, url = null) {
+  try { await r3.loadVRM(buf); } catch (e) { console.error(e); toast(`That model could not be opened: ${e.message}`); return; }
+  const id = newId();
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); // ask the browser to keep it
+  try { await putFile('vrm:' + id, { buf }); } catch (e) { toast('There is no room left on this device to keep that model.'); return; }
+  library.push({ id, name, size: buf.byteLength, added: Date.now(), url }); await saveList();
+  s.vrmId = id; s.mode = '3d'; vrmFromURL = url; $('vrmName').textContent = `Using ${name}.`;
+  persist(); if (chan) chan.postMessage({ type: 'useVRM', id }); reflect(); showLibrary();
+  toast(`${name} is kept in My characters.`);
+}
+async function removeVRM(id) {
+  library = library.filter((x) => x.id !== id); await saveList(); await delFile('vrm:' + id);
+  if (s.vrmId === id) await chooseVRM(null); else showLibrary();
+}
+/** Fetches a model from a web address. The address must allow other sites to read it (CORS). */
+async function fetchVRM(url) {
+  let r;
+  try { r = await fetch(url, { mode: 'cors' }); }
+  catch (e) { throw new Error('that address does not let other sites read it (CORS), or it cannot be reached. A file on GitHub Pages, or on GitHub itself, works.'); }
+  if (!r.ok) throw new Error(`the address answered ${r.status} ${r.statusText}`);
+  return r.arrayBuffer();
+}
+function nameFromURL(url) { try { return decodeURIComponent(new URL(url).pathname.split('/').pop()) || 'model.vrm'; } catch { return 'model.vrm'; } }
+async function addVRMFromURL(url) {
+  url = url.trim(); if (!url) return;
+  toast(`Fetching ${nameFromURL(url)}…`, 20000);
+  try { await addVRM(await fetchVRM(url), nameFromURL(url), url); } catch (e) { toast(`The model could not be fetched: ${e.message}`, 9000); }
+}
+function showLibrary() {
+  const ul = $('vrmList'); ul.textContent = '';
+  const row = (id, label, extra) => {
+    const li = document.createElement('li'); if ((s.vrmId || null) === id) li.classList.add('on');
+    const b = document.createElement('button'); b.className = 'use'; b.textContent = label; b.onclick = () => chooseVRM(id); li.append(b);
+    if (extra) { const sm = document.createElement('span'); sm.className = 'small'; sm.textContent = extra; li.append(sm); }
+    if (id) { const x = document.createElement('button'); x.className = 'ghost del'; x.title = 'Remove from this device'; x.textContent = '✕';
+      x.onclick = () => { if (confirmRemove(label)) removeVRM(id); }; li.append(x); }
+    ul.append(li);
+  };
+  row(null, 'Built-in CCN sample');
+  for (const v of library) row(v.id, v.name, sizeText(v.size) + (v.url ? ' · from an address' : ''));
+}
+function confirmRemove(name) { return window.confirm(`Remove ${name} from this device? (The original file or address is not touched.)`); }
 async function restoreFiles() {
-  const v = await getFile('vrm'); if (v && v.buf) await loadVRMBuffer(v.buf, v.name, false);
+  library = (await getFile('vrmList')) || [];
+  const old = await getFile('vrm'); // a single model kept by CCNV 1.0a1–1.0a9: moved into the library
+  if (old && old.buf) { const id = newId(); await putFile('vrm:' + id, { buf: old.buf }); library.push({ id, name: old.name || 'model.vrm', size: old.buf.byteLength, added: Date.now(), url: null });
+    await saveList(); await delFile('vrm'); if (s.vrmId === undefined || s.vrmId === null) s.vrmId = id; persist(); }
+  showLibrary(); // the list at once; the model itself takes a moment to open
+  const fromAddress = params.get('vrm');
+  if (fromAddress) { // ?vrm=<address>: shown for this visit, not kept (an OBS Browser Source fetches it each time)
+    try { await r3.loadVRM(await fetchVRM(fromAddress)); vrmFromURL = fromAddress; $('vrmName').textContent = `Using ${nameFromURL(fromAddress)} (from its address).`; s.mode = '3d'; }
+    catch (e) { console.error(e); toast(`The model at the address could not be loaded: ${e.message}`, 9000); }
+  } else if (s.vrmId) { if (!await showVRM(s.vrmId)) s.vrmId = null; }
   for (const L of LAYERS) { const f = await getFile('layer:' + L); if (f) r2.setLayer(L, await createImageBitmap(f)); }
-  showLayers();
+  showLayers(); showLibrary(); reflect();
 }
 function showLayers() { const ks = Object.keys(r2.layers); $('layerList').textContent = ks.length ? `Loaded: ${ks.join(', ')}.` : 'No artwork loaded yet.'; }
 
@@ -151,8 +217,19 @@ for (const id of ['micGain', 'zoom', 'height', 'steady']) $(id).oninput = () => 
 $('bg').onchange = () => { s.bg = $('bg').value; persist(); reflect(); };
 $('fastMode').onchange = () => { s.fast = $('fastMode').value; persist(); setFast(s.fast === 'on' || (s.fast === 'auto' && (autoFast || coarse))); };
 
-$('vrmFile').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; toast(`Opening ${f.name}…`); await loadVRMBuffer(await f.arrayBuffer(), f.name, true); s.mode = '3d'; persist(); reflect(); };
-$('useSample3d').onclick = async () => { r3.unloadVRM(); await delFile('vrm'); $('vrmName').textContent = 'Using the built-in CCN sample avatar.'; if (chan) chan.postMessage({ type: 'reload' }); };
+$('vrmFile').onchange = async (e) => { for (const f of e.target.files) { toast(`Opening ${f.name}…`); await addVRM(await f.arrayBuffer(), f.name); } e.target.value = ''; };
+$('vrmUrlBtn').onclick = () => addVRMFromURL($('vrmUrl').value);
+$('vrmUrl').onkeydown = (e) => { if (e.key === 'Enter') addVRMFromURL($('vrmUrl').value); };
+// drag and drop: a .vrm (or .glb) dropped anywhere on the page
+addEventListener('dragover', (e) => { if ([...e.dataTransfer.items].some((i) => i.kind === 'file')) { e.preventDefault(); document.body.classList.add('dropping'); } });
+addEventListener('dragleave', (e) => { if (e.target === document.documentElement || e.clientX <= 0 || e.clientY <= 0) document.body.classList.remove('dropping'); });
+addEventListener('drop', async (e) => {
+  e.preventDefault(); document.body.classList.remove('dropping');
+  const files = [...e.dataTransfer.files], models = files.filter((f) => /\.(vrm|glb)$/i.test(f.name));
+  if (!models.length) { toast(files.length ? 'Drop a .vrm model here (2D artwork is loaded in the 2D section).' : 'Nothing to open.'); return; }
+  for (const f of models) { toast(`Opening ${f.name}…`); await addVRM(await f.arrayBuffer(), f.name); }
+});
+function cycleVRM(step) { const ids = [null, ...library.map((x) => x.id)]; const i = ids.indexOf(s.vrmId || null); chooseVRM(ids[(i + step + ids.length) % ids.length]); }
 document.querySelectorAll('[data-layer]').forEach((inp) => inp.onchange = async () => {
   const f = inp.files[0]; if (!f) return; const L = inp.dataset.layer;
   r2.setLayer(L, await createImageBitmap(f)); await putFile('layer:' + L, f); showLayers();
@@ -172,7 +249,9 @@ $('micBtn').onclick = async () => {
   catch (e) { toast('The microphone was not allowed.'); }
 };
 
-function obsURL() { const u = new URL(location.href); u.search = ''; u.hash = ''; u.searchParams.set('view', 'obs'); u.searchParams.set('avatar', s.mode); u.searchParams.set('bg', s.bg); return u.href; }
+function obsURL() { const u = new URL(location.href); u.search = ''; u.hash = ''; u.searchParams.set('view', 'obs'); u.searchParams.set('avatar', s.mode); u.searchParams.set('bg', s.bg);
+  if (s.mode === '3d' && vrmFromURL) u.searchParams.set('vrm', vrmFromURL); // so that an OBS Browser Source can load the same model
+  return u.href; }
 $('obsBtn').onclick = () => {
   // the camera moves to the OBS view, which is the window OBS captures; this window then follows it
   if (tracker.running) { tracker.stop(); $('camBtn').textContent = 'Start camera'; reflect(); toast('The camera now works in the OBS view; this window follows it.'); }
@@ -203,12 +282,14 @@ $('recBtn').onclick = toggleRecord;
 const BGS = ['transparent', 'green', 'blue', 'dusk', 'studio', 'night'];
 const EXPRS = ['neutral', 'happy', 'angry', 'sad', 'surprised', 'relaxed'];
 addEventListener('keydown', (e) => {
-  if (e.target.matches('input[type=text], input[type=file], select, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target.matches('input[type=text], input[type=url], input[type=file], select, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
   const n = parseInt(e.key, 10);
   if (n >= 1 && n <= 6) setExpr(EXPRS[n - 1]);
   else if (e.key === 'p' || e.key === 'P') { s.sparkles = !s.sparkles; persist(); reflect(); }
   else if (e.key === 'b' || e.key === 'B') { s.bg = BGS[(BGS.indexOf(s.bg) + 1) % BGS.length]; persist(); reflect(); }
   else if (e.key === 'r' || e.key === 'R') toggleRecord();
+  else if (e.key === ']') cycleVRM(1);
+  else if (e.key === '[') cycleVRM(-1);
   else if (OBS && (e.key === 'Escape' || e.key === 'h' || e.key === 'H')) document.body.classList.toggle('panel-open');
 });
 if (OBS) stage.ondblclick = () => document.body.classList.toggle('panel-open');
@@ -219,7 +300,8 @@ if (chan) chan.onmessage = async ({ data }) => {
   if (data.type === 'expr') { exprTarget = data.e; reflect(); return; }
   if (!OBS) return; // settings and files flow from the main window to the OBS view
   if (data.type === 'settings') { Object.assign(s, data.s); r2.source = s.src2d; mic.gain = s.micGain; resize(); reflect(); }
-  else if (data.type === 'reload') { r3.unloadVRM(); r2.layers = {}; await restoreFiles(); }
+  else if (data.type === 'useVRM') { library = (await getFile('vrmList')) || []; s.vrmId = data.id; await showVRM(data.id); }
+  else if (data.type === 'reload') { r2.layers = {}; for (const L of LAYERS) { const f = await getFile('layer:' + L); if (f) r2.setLayer(L, await createImageBitmap(f)); } }
 };
 
 /* ---------- install as an app ---------- */
