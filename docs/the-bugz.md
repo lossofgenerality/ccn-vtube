@@ -1,8 +1,38 @@
 # The Bugz
 
-*CCN VTube (CCNV) · Opened 29 November 2026, 08:14, at the owner's request · Updated 29 November 2026, 08:45*
+*CCN VTube (CCNV) · Opened 29 November 2026, 08:14, at the owner's request · Updated 29 November 2026, 14:30*
 
 1. **What this document is.** The log of CCN VTube's bugs: what the owner saw, what caused it, how it was fixed, how the fix was checked, and what was learnt. Newest first. Each bug keeps its number for good.
+
+## Bug 8. The head still jittering when bent far down (Bug 6, reopened)
+
+39. **Reported** by the owner, 29 November 2026, 14:10, on CCNV 1.0a7: the head still jitters when bent far down (the other problems of the morning, the eyes, are not reported again).
+
+40. **Affected:** CCNV 1.0a7.
+
+41. **Causes** (beyond those fixed for Bug 6):
+
+   41.1. **The glitch guard let flips through.** 1.0a7 ignored up to two detections jumping by over 20°, and accepted the third as real; but with the head bent far down the tracker's reading can flip back and forth between two values for a few frames, and every third flip went through: jumps of up to 26° between two frames.
+
+   41.2. **The idle pose after a lost face.** After 0.6 s without a face, the avatar was eased quickly to its level idle pose; with the face lost for a second or so, as happens with the head bent far down, the head jumped up and back down.
+
+   41.3. **The same smoothing at every nod**, though the tracker is less reliable the further the head bends.
+
+42. **Fix**, CCNV 1.0a8: each head angle is the **median** of the latest three detections (five when bent beyond about 29°), which removes single bad readings and short flips; **more calm** for the head the further it bends (from about 26° to full at 54°); the last pose held 1 s when the face is lost, then a **slow drift** towards rest instead of a snap; and **Record tracking data** (section 8 of the controls), which saves the tracker's numbers (never images) for 15 s, so that a remaining fault can be studied on the owner's own data instead of a simulation.
+
+43. **Checked** in a harsher simulation than for Bug 6 (70° down, 5° of noise, flips of 25° lasting 2 to 4 frames, the face lost for 0.3 to 1.4 s at a time), through the whole app loop:
+
+| | 1.0a7 | 1.0a8 |
+|---|---|---|
+| Nod | 61° ± 9.9° | 63° ± 0.4° |
+| Turn | ± 4.9° | ± 2.9° |
+| Tilt | ± 1.7° | ± 1.1° |
+| Largest change between two frames | 26° | 3.1° |
+| Frames changing by more than 3° | 8.3 % | 0.1 % |
+
+44. **Status:** fixed in CCNV 1.0a8; awaiting the owner's live test. If it persists, a recording from **Record tracking data** decides the next step.
+
+45. **Lesson:** a guard that accepts a jump once it repeats will accept a reading that flips back and forth; a median over a short window is the sound way to drop outliers. And past a point, simulations should give way to the owner's real data: hence the recorder.
 
 ## Bug 7. The eyes not closing, and trembling when shut
 

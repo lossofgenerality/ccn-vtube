@@ -87,6 +87,8 @@ function loop(now) {
   if (s.demo) { target = demoPose(t); source = 'demo'; }
   else if (tracker.running) { const raw = tracker.update(now); if (raw) { target = s.mirror ? mirrorPose(raw) : raw; source = 'camera'; } else source = 'no face'; }
   if (!target && remote.pose && now - remote.at < 600) { target = remote.pose; source = OBS ? 'main window' : 'OBS view'; }
+  let ease = 1;
+  if (!target && source === 'no face') ease = 0.08; // the face lost: drift slowly towards rest, never snap (CCNV 1.0a8)
   if (!target) { // idle: gentle sway and natural blinks
     target = neutralPose(); target.yaw = Math.sin(t * 0.5) * 0.05; target.roll = Math.sin(t * 0.37) * 0.03;
     if (t > idleBlinkAt) { idleBlink = 1; idleBlinkAt = t + 2.5 + Math.random() * 3; }
@@ -98,7 +100,7 @@ function loop(now) {
     target.aa = Math.max(target.aa, lvl * (1 - Math.abs(mic.bright - 0.5)));
     target.ee = Math.max(target.ee, lvl * Math.max(0, mic.bright - 0.5) * 1.6);
     target.ou = Math.max(target.ou, lvl * Math.max(0, 0.5 - mic.bright) * 1.6); }
-  pose = smoothPose(pose, target, dt);
+  pose = smoothPose(pose, target, dt * ease);
   if (chan && (source === 'camera' || source === 'demo')) chan.postMessage({ type: 'pose', pose }); // whichever window tracks, leads
   $('trackState').textContent = source;
 
@@ -265,6 +267,28 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 }
 $('updateBtn').onclick = () => { if (recorder) { toast('Stop the recording first, then update.'); return; } reloading = true; location.reload(); };
 $('checkUpdate').onclick = () => checkForUpdate(true);
+
+/* ---------- diagnostics: record the tracker's numbers (never images) for 15 s ---------- */
+$('recordData').onclick = () => {
+  if (!tracker.running) { toast('Start the camera first.'); return; }
+  if (tracker.rec) return;
+  tracker.rec = []; let left = 15; $('recordData').disabled = true; $('recordData').textContent = `Recording… ${left} s`;
+  const tick = setInterval(() => {
+    left--; $('recordData').textContent = `Recording… ${left} s`;
+    if (left > 0) return;
+    clearInterval(tick);
+    const data = { app: $('versionName').textContent, when: new Date().toISOString(), userAgent: navigator.userAgent,
+      video: [tracker.video.videoWidth, tracker.video.videoHeight], mirror: s.mirror, steady: s.steady, fast,
+      frames: tracker.rec, note: 'CCN VTube tracking data: numbers only, no images. © Computational Classnotes · CC BY-NC-SA 4.0' };
+    tracker.rec = null;
+    const a = document.createElement('a'), d = new Date(), pad = (x) => String(x).padStart(2, '0');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+    a.download = `ccn-vtube-tracking-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.json`;
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    $('recordData').disabled = false; $('recordData').textContent = 'Record tracking data (15 s)';
+    toast(`Saved ${data.frames.length} frames of tracking data to your downloads.`, 6000);
+  }, 1000);
+};
 
 /* ---------- start ---------- */
 reflect(); resize(); restoreFiles();

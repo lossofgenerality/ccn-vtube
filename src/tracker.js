@@ -96,11 +96,12 @@ export class EyeCloser {
 class OneEuro {
   constructor(minCutoff, beta) { this.minCutoff = minCutoff; this.beta = beta; this.x = null; this.dx = 0; }
   static alpha(cutoff, dt) { const tau = 1 / (2 * Math.PI * cutoff); return 1 / (1 + tau / dt); }
-  filter(v, dt) {
+  /** `calm` (0 … 1) asks for extra calm: it lowers the cut-off and the response to speed (used for a bent head). */
+  filter(v, dt, calm = 0) {
     if (this.x === null) { this.x = v; return v; }
     const dv = (v - this.x) / dt;
     this.dx += (dv - this.dx) * OneEuro.alpha(1, dt);
-    const cutoff = this.minCutoff + this.beta * Math.abs(this.dx);
+    const cutoff = this.minCutoff * (1 - 0.65 * calm) + this.beta * (1 - 0.85 * calm) * Math.abs(this.dx);
     this.x += (v - this.x) * OneEuro.alpha(cutoff, dt);
     return this.x;
   }
@@ -185,10 +186,12 @@ export class PoseFilter {
     for (const k of GAZE) this.f[k] = make(0.8, 0.3);
     for (const k of FACE) this.f[k] = make(k.startsWith('blink') ? 5 : 3.5, k.startsWith('blink') ? 3 : 2);
   }
-  apply(p, dt) {
+  /** `calm` (0 … 1): extra calm for the head, given by the tracker as the head bends far (CCNV 1.0a8). */
+  apply(p, dt, calm = 0) {
     const out = { ...p };
     dt = Math.max(1 / 240, dt);
-    for (const k of [...HEAD, ...GAZE, ...FACE]) out[k] = this.f[k].filter(p[k], dt);
+    for (const k of HEAD) out[k] = this.f[k].filter(p[k], dt, calm);
+    for (const k of [...GAZE, ...FACE]) out[k] = this.f[k].filter(p[k], dt);
     // tiny values are noise: a dead zone keeps a resting mouth and brows still
     for (const k of ['aa', 'ih', 'ou', 'ee', 'oh', 'browUp', 'browDown']) out[k] = out[k] < 0.06 ? 0 : (out[k] - 0.06) / 0.94;
     // the irises: glances under about an eighth of the way are trembling, not looking
@@ -221,7 +224,7 @@ export class FaceTracker {
     this.landmarker = null; this.stream = null; this.running = false;
     this.lastTime = -1; this.raw = null; this.frame = 0; this.halfRate = false;
     this.eyes = new EyeCloser(); this.filter = new PoseFilter(0.5); this.lastMs = 0;
-    this.lostFor = 0; this.last = null; this.glitches = 0;
+    this.lostFor = 0; this.hist = []; this.rec = null;
   }
   async start() {
     this.stream = await navigator.mediaDevices.getUserMedia({
@@ -260,25 +263,47 @@ export class FaceTracker {
   process(res, nowMs, aspect) {
     const dt = this.lastMs ? Math.min(0.2, Math.max(1 / 240, (nowMs - this.lastMs) / 1000)) : 1 / 30; this.lastMs = nowMs;
     const p = poseFromResult(res, aspect);
+    if (this.rec) this.record(nowMs, res, p);
     if (!p) {
       this.lostFor += dt;
-      if (this.lostFor > 0.6) this.raw = null; // otherwise keep showing the last pose
+      if (this.lostFor > 1.0) { this.raw = null; this.hist = []; } // otherwise keep showing the last pose
       return this.raw;
     }
     this.lostFor = 0;
-    if (this.last) {
-      const jump = Math.max(Math.abs(p.yaw - this.last.yaw), Math.abs(p.pitch - this.last.pitch), Math.abs(p.roll - this.last.roll));
-      if (jump > 0.35 && this.glitches < 2) { this.glitches++; return this.raw; }
-    }
-    this.glitches = 0;
+    // Head angles (CCNV 1.0a8): the median of the latest detections, three normally and five when the head is bent
+    // far, so that single bad detections, and readings flipping between two values, never reach the avatar.
+    // (1.0a7 ignored up to two jumps and accepted the third, so a reading that flipped back and forth still shook.)
+    this.hist.push({ yaw: p.yaw, pitch: p.pitch, roll: p.roll });
+    const bentNow = Math.abs(this.raw ? this.raw.pitch : p.pitch);
+    const n = bentNow > 0.5 ? 5 : 3;
+    while (this.hist.length > 5) this.hist.shift();
+    const recent = this.hist.slice(-n), med = (k) => recent.map((h) => h[k]).sort((a, b) => a - b)[Math.floor(recent.length / 2)];
+    p.yaw = med('yaw'); p.pitch = med('pitch'); p.roll = med('roll');
     const cl = (v, a, b) => Math.max(a, Math.min(b, v));
     p.pitch = cl(p.pitch, -0.9, 1.1); p.yaw = cl(p.yaw, -1.1, 1.1); p.roll = cl(p.roll, -0.8, 0.8);
-    this.last = { yaw: p.yaw, pitch: p.pitch, roll: p.roll };
+    // the further the head bends (beyond about 25°), the less the tracker can be trusted: more calm, up to full at 55°
+    const calm = cl((Math.abs(p.pitch) - 0.45) / 0.5, 0, 1);
     [p.blinkL, p.blinkR] = this.eyes.update(p.blinkL, p.blinkR, p.earL, p.earR, p.pitch, dt);
     const shut = Math.max(p.blinkL, p.blinkR);
     p.gazeX *= 1 - shut; p.gazeY *= 1 - shut;
-    this.raw = this.filter.apply(p, dt);
+    this.raw = this.filter.apply(p, dt, calm);
+    if (this.rec) this.rec[this.rec.length - 1].out = ['yaw', 'pitch', 'roll', 'blinkL', 'blinkR'].map((k) => +this.raw[k].toFixed(4));
     return this.raw;
+  }
+  /** Diagnostics (CCNV 1.0a8): while `rec` is an array, each detection is kept as numbers only (never images):
+   *  the time, whether a face was found, the head matrix, the blink and mouth scores, the eye openings, the pose
+   *  read from them, and the pose shown. Started and saved by the app's **Record tracking data**. */
+  record(nowMs, res, p) {
+    const r4 = (x) => (x == null ? null : +x.toFixed(4));
+    const e = { t: Math.round(nowMs), face: !!p };
+    if (p) {
+      const m = res.facialTransformationMatrixes && res.facialTransformationMatrixes[0];
+      if (m) e.matrix = Array.from(m.data, r4);
+      const b = {}; for (const c of res.faceBlendshapes[0].categories)
+        if (/^(eyeBlink|eyeSquint|jawOpen|mouthSmile|browInnerUp|eyeLook)/.test(c.categoryName)) b[c.categoryName] = r4(c.score);
+      e.scores = b; e.ear = [r4(p.earL), r4(p.earR)]; e.read = [r4(p.yaw), r4(p.pitch), r4(p.roll)];
+    }
+    this.rec.push(e);
   }
   /** Returns the latest raw pose, or null when no face is seen. */
   update(nowMs) {

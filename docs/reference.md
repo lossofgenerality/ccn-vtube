@@ -1,6 +1,6 @@
 # CCN VTube: reference of every function
 
-*CCNV 1.0a7 · Updated 29 November 2026, 08:45*
+*CCNV 1.0a8 · Updated 29 November 2026, 14:30*
 *By Dara O Shayda and Hikari Noor Hoshino (星野ヌール) · AI System Programming Laboratory*
 
 1. **What this document is.** Every function, method, event handler and message of CCN VTube, file by file, with what it takes, what it gives back, what it changes, and who calls it. Angles are in radians and times in seconds unless a name says `Ms`. "Pose" and "expression weights" are defined once in section 2 and used throughout.
@@ -35,7 +35,7 @@
 
       3.2.3. **`update(l, r, dt)`** → `[left, right]`. When the two closures differ by less than 0.25 they are drawn to their mean (no stray half-winks); from 0.6 apart each eye keeps its own (a real wink).
 
-   3.3. **`class OneEuro`** (internal): the One Euro filter (Casiez, Roussel and Vogel, 2012). **`filter(v, dt)`** → the smoothed value: the cut-off frequency is `minCutoff` plus `beta` times the smoothed speed of change, so a still value is smoothed hard and a moving one followed quickly. **`alpha(cutoff, dt)`** (static) → the smoothing fraction for a cut-off frequency.
+   3.3. **`class OneEuro`** (internal): the One Euro filter (Casiez, Roussel and Vogel, 2012). **`filter(v, dt, calm = 0)`** → the smoothed value: the cut-off frequency is `minCutoff` plus `beta` times the smoothed speed of change, so a still value is smoothed hard and a moving one followed quickly; `calm` (0 … 1, CCNV 1.0a8) lowers `minCutoff` by up to 65 % and `beta` by up to 85 %. **`alpha(cutoff, dt)`** (static) → the smoothing fraction for a cut-off frequency.
 
    3.3a. **`class EyeCloser`** (CCNV 1.0a7): the eyes' final closure, from the lids' geometry and the calibrated blink score together, with hysteresis.
 
@@ -65,7 +65,7 @@
 
    3.7. **Smoothing.**
 
-      3.7.1. **`class PoseFilter`**: one One Euro filter per channel of the pose. **`new PoseFilter(steady)`** and **`setSteadiness(steady)`**: `steady` 0 … 1 (the **Steadiness** slider, default 0.5) lowers every minimum cut-off by up to 80 %. Base settings (minimum cut-off in Hz, beta): head 1.6, 0.6; gaze 0.8, 0.3; blinks 5, 3 (still quick, since beta raises the cut-off as the eye moves); mouth, smile and brows 3.5, 2. **`apply(p, dt)`** → the filtered pose; then dead zones: mouth shapes and brows below 0.06 count as 0, and gaze within 0.12 of centre counts as looking ahead (beyond it, rescaled), so a resting face and resting eyes stay still.
+      3.7.1. **`class PoseFilter`**: one One Euro filter per channel of the pose. **`new PoseFilter(steady)`** and **`setSteadiness(steady)`**: `steady` 0 … 1 (the **Steadiness** slider, default 0.5) lowers every minimum cut-off by up to 80 %. Base settings (minimum cut-off in Hz, beta): head 1.6, 0.6; gaze 0.8, 0.3; blinks 5, 3 (still quick, since beta raises the cut-off as the eye moves); mouth, smile and brows 3.5, 2. **`apply(p, dt, calm = 0)`** → the filtered pose (the head's three angles with the given `calm`); then dead zones: mouth shapes and brows below 0.06 count as 0, and gaze within 0.12 of centre counts as looking ahead (beyond it, rescaled), so a resting face and resting eyes stay still.
 
       3.7.2. **`smoothPose(cur, target, dt)`** → a new pose eased from `cur` towards `target` (k = 16 for head and gaze, 28 for the face); used by the frame loop to pass gently between sources (camera, demo, the other window, idle).
 
@@ -79,7 +79,16 @@
 
       3.8.3. **`stop()`**: stops every camera track, clears the video and the last pose, and sets `running` to false. Called by the camera button, by the OBS button, and by `start` on failure.
 
-      3.8.3a. **`process(res, nowMs, aspect)`** → the smoothed pose, kept in `raw` (CCNV 1.0a7; separate from `update` so that it can be tested with synthetic results). **Hold-over:** when no face is found, the last pose is held for 0.6 s before `raw` becomes `null` (before 1.0a7 every lost frame dropped the avatar to its idle pose, so a head bent far down, where the face is often lost, snapped between the two; Bug 6). **Glitch guard:** a detection whose head angles jump more than 0.35 rad (20°) from the last good one is ignored, up to two in a row; a third is accepted as real movement. **Limits:** nod −0.9 … 1.1 rad, turn ±1.1, tilt ±0.8. **Eyes:** `eyes.update`; gaze held still in proportion to the eyes' closure (the iris scores are meaningless behind shut lids). Then `filter.apply`.
+      3.8.3a. **`process(res, nowMs, aspect)`** → the smoothed pose, kept in `raw` (separate from `update` so that it can be tested with synthetic results).
+
+         - **Hold-over:** when no face is found, the last pose is held for 1.0 s (0.6 s in 1.0a7) before `raw` becomes `null`.
+         - **Median of recent detections** (CCNV 1.0a8): the head's three angles are each the median of the latest three detections, or five when the head is bent beyond 0.5 rad (about 29°), so single bad detections, and readings flipping between two values, never reach the avatar. (1.0a7 ignored up to two jumps of over 20° and accepted the third, so a reading flipping back and forth still shook: The Bugz, Bug 8.)
+         - **Limits:** nod −0.9 … 1.1 rad, turn ±1.1, tilt ±0.8.
+         - **Calm for a bent head:** `calm` = 0 up to a nod of 0.45 rad (about 26°), rising to 1 at 0.95 rad (about 54°), passed to `filter.apply`.
+         - **Eyes:** `eyes.update`; gaze held still in proportion to the eyes' closure. Then `filter.apply(p, dt, calm)`.
+         - While `rec` is an array, each detection is also passed to `record`, and the pose shown is added to it.
+
+      3.8.3b. **`record(nowMs, res, p)`** (CCNV 1.0a8, diagnostics): adds one entry to `rec`: `t` (ms), `face` (found or not), and when found `matrix` (the 16 numbers of the head matrix), `scores` (the blink, squint, jaw, smile, inner-brow and gaze scores), `ear` (the two eye openings), `read` (turn, nod and tilt as read) and `out` (turn, nod, tilt and the two eye closures as shown). Numbers only, rounded to four places: never an image.
 
       3.8.4. **`update(nowMs)`** → the latest raw pose, or `null`. Does nothing until the camera is running and the video has a frame; in fast mode it detects on every second call only; it skips frames the camera has not yet replaced; otherwise it runs `detectForVideo` and passes the result to `process`, with the picture's aspect. A detection error is logged and the previous pose kept. Called by the frame loop.
 
@@ -225,7 +234,7 @@
 
       8.10.3. adds the microphone: the mouth opens to at least the voice's level, shared between `aa`, `ee` and `ou` by its brightness;
 
-      8.10.4. smooths the pose (`smoothPose`); sends it to the other window when it came from a camera or the demo; shows the source in the corner;
+      8.10.4. smooths the pose (`smoothPose`); when the camera runs but the face is lost for over a second, it drifts slowly towards rest (at 8 % of the usual pace, CCNV 1.0a8) instead of snapping there; sends it to the other window when it came from a camera or the demo; shows the source in the corner;
 
       8.10.5. fades the expression weights (k = 8);
 
@@ -277,9 +286,11 @@
 
       8.25.3. **Update now**: reloads the page into the new release, unless a recording is running (then it asks to stop the recording first).
 
+   8.26. **Diagnostics: Record tracking data (15 s)** (CCNV 1.0a8, section 8 of the controls). Needs the camera running. Sets `tracker.rec` to an empty list, counts down 15 s on the button, then saves `ccn-vtube-tracking-YYYY-MM-DD-HHMMSS.json` to the downloads: the version, the time, the browser, the camera picture's size, Mirror, Steadiness, fast mode and the frames recorded (3.8.3b). Numbers only, never images.
+
 9. **`sw.js`: the service worker.**
 
-   9.1. **`CACHE`**: the cache's name, changed with each release (`ccn-vtube-2026-11-29T0845`), so a new release replaces the old files. **`SHELL`**: the app's files kept for offline use.
+   9.1. **`CACHE`**: the cache's name, changed with each release (`ccn-vtube-2026-11-29T1430`), so a new release replaces the old files. **`SHELL`**: the app's files kept for offline use.
 
    9.2. **`install`**: stores every file in `SHELL`, fetched past the browser's own cache, then takes over at once.
 
