@@ -1,6 +1,6 @@
 # CCN VTube: reference of every function
 
-*CCNV 1.0a10 · Updated 29 November 2026, 15:50*
+*CCNV 1.0a11 · Updated 29 November 2026, 16:00*
 *By Dara O Shayda and Hikari Noor Hoshino (星野ヌール) · AI System Programming Laboratory*
 
 1. **What this document is.** Every function, method, event handler and message of CCN VTube, file by file, with what it takes, what it gives back, what it changes, and who calls it. Angles are in radians and times in seconds unless a name says `Ms`. "Pose" and "expression weights" are defined once in section 2 and used throughout.
@@ -119,6 +119,18 @@
 
       4.5.4. Returns 0 when the microphone is off. Called once per frame.
 
+   4.6. **Voice effects** (CCNV 1.0a11).
+
+      4.6.1. **`buildEffects()`**: on each microphone start, loads `src/pitch-worklet.js` and builds the chain microphone → pitch shifter → gain → a stream for recordings (and the speakers when asked). Lip-sync keeps reading the untouched voice. Without AudioWorklet support, effects are simply off.
+
+      4.6.2. **`setEffect({ semitones, robot })`**: the pitch ratio 2^(semitones/12) (−12 … +12) and the robot voice (a 60 Hz ring modulator, with its loudness made up by 1.5). May be called before the microphone starts.
+
+      4.6.3. **`setPlayback(on)`**: plays the changed voice on the device's speakers, for OBS to capture; headphones are needed, or the voice feeds back.
+
+      4.6.4. **`effectOn`** (getter): an effect is chosen. **`track`** (getter, changed): the changed voice while an effect is on, otherwise the microphone as it is; used by recordings.
+
+   4.7. **`src/pitch-worklet.js`: `CCNPitchShifter`** (the AudioWorklet processor `ccn-pitch-shifter`). Parameters `ratio` (0.5 … 2) and `ring` (Hz, 0 off). The voice is written into a ring buffer and read back by two heads, each moving at the ratio and faded in and out with a sin² window over a 40 ms grain, half a grain apart so that the fades always sum to one. **`restart(head, other, ratio)`**: when a head ends its grain, it starts again where the next 6 ms of the voice best match what the other head is about to play (a search over 12 ms), so the two stay in phase (a simple form of WSOLA). Before this matching, the two heads partly cancelled: in the test, with a pure tone, the loudness fell by 3 dB and wobbled by about 40 %, and the pitch read 2–5 % off; with it, pitch is exact (220 Hz → 277, 330, 175, 147, 440, 110 Hz for +4, +7, −4, −7, +12, −12 semitones) and the wobble about 2 %. **`at(delay)`**: the buffer, `delay` samples behind the writer, interpolated. **`process`**: one block of 128 samples, then the ring modulator.
+
 5. **`src/render3d.js`: the 3D avatar.**
 
    5.1. **`toonGradient()`** (internal) → a three-step greyscale texture (nearest filtering) that gives the built-in avatar its cel-shaded look.
@@ -199,7 +211,7 @@
 
 7. **`src/store.js`: what is kept on the device.**
 
-   7.1. **`DEFAULTS`** (constant): `vrmId` null (CCNV 1.0a10), `mode` `3d`, `src2d` `builtin`, `bg` `transparent`, `mirror` true, `showCam` false, `demo` false, `micGain` 2.5, `steady` 0.5, `zoom` 1, `height` 0, `fast` `auto`, `sparkles` false.
+   7.1. **`DEFAULTS`** (constant): `vrmId` null (CCNV 1.0a10), `voiceFx` `'0'`, `pitch` 0, `voiceOut` false (1.0a11), `mode` `3d`, `src2d` `builtin`, `bg` `transparent`, `mirror` true, `showCam` false, `demo` false, `micGain` 2.5, `steady` 0.5, `zoom` 1, `height` 0, `fast` `auto`, `sparkles` false.
 
    7.2. **`loadSettings()`** → the settings from localStorage (key `ccn-vtube-settings`) laid over `DEFAULTS`; the defaults alone if storage is unreadable.
 
@@ -271,7 +283,7 @@
 
    8.14. **`reflect()`**: brings every control into line with the settings: the 2D/3D and built-in/artwork buttons, the sections shown, the boxes, sliders and lists, the camera preview, the checkerboard behind a transparent stage, and the chosen expression.
 
-   8.15. **Control handlers.** 2D/3D: sets `mode`. Built-in/My artwork: sets `src2d`. Expression buttons: `setExpr`. Mirror, camera preview, demo, sparkles: their settings. Steadiness, sensitivity, zoom, height: their settings (steadiness also sets the tracker's `PoseFilter`, sensitivity the microphone's gain). Background: `bg`. Fast mode: `fast`, then `setFast`. **Add VRM models**: `addVRM` for each file chosen; the address box and **Add**: `addVRMFromURL`. Each artwork input: decodes the image, `setLayer`, stores it, tells the OBS view. **Forget my artwork**: removes and forgets every layer.
+   8.15. **Control handlers.** 2D/3D: sets `mode`. Built-in/My artwork: sets `src2d`. Expression buttons: `setExpr`. Mirror, camera preview, demo, sparkles: their settings. **Voice effect** (None, Higher +4, Much higher +7, Lower −4, Much lower −7, Robot, or **Choose the pitch…** with a slider from −12 to +12 semitones) and **Play my changed voice**: the settings `voiceFx`, `pitch`, `voiceOut`, applied through **`voiceEffect()`** → `{ semitones, robot }`, `mic.setEffect` and `mic.setPlayback`. Steadiness, sensitivity, zoom, height: their settings (steadiness also sets the tracker's `PoseFilter`, sensitivity the microphone's gain). Background: `bg`. Fast mode: `fast`, then `setFast`. **Add VRM models**: `addVRM` for each file chosen; the address box and **Add**: `addVRMFromURL`. Each artwork input: decodes the image, `setLayer`, stores it, tells the OBS view. **Forget my artwork**: removes and forgets every layer.
 
    8.16. **`setExpr(e)`**: chooses an expression, marks its button, and sends it to the other window (message `expr`).
 
@@ -283,7 +295,7 @@
 
    8.20. **The OBS button**: stops this window's camera if running (the OBS view then takes it over, and this window follows) and opens the OBS view in a window of 960 × 720 named `ccn-vtube-obs`. **Copy its address**: copies `obsURL()`, or shows it to copy by hand.
 
-   8.21. **`toggleRecord()`**: starts or stops a recording of the stage at 30 frames a second, with the microphone if on; the first format the browser supports among WebM (VP9 or VP8, with Opus) and MP4; 6 Mbit/s. On stopping, saves `ccn-vtube-YYYY-MM-DD-HHMMSS.webm` (or `.mp4`) to the downloads.
+   8.21. **`toggleRecord()`**: starts or stops a recording of the stage at 30 frames a second, with the microphone if on (the changed voice when a voice effect is on, from CCNV 1.0a11); the first format the browser supports among WebM (VP9 or VP8, with Opus) and MP4; 6 Mbit/s. On stopping, saves `ccn-vtube-YYYY-MM-DD-HHMMSS.webm` (or `.mp4`) to the downloads.
 
    8.22. **Keys** (not while typing in a text field or choosing from a list, nor with Ctrl, Cmd or Alt): 1–6 the expressions; P sparkles; B the next background; R recording; `]` and `[` the next and previous character; in the OBS view, Esc or H shows or hides the controls (as does a double-click on the stage).
 
@@ -313,7 +325,7 @@
 
 9. **`sw.js`: the service worker.**
 
-   9.1. **`CACHE`**: the cache's name, changed with each release (`ccn-vtube-2026-11-29T1550`), so a new release replaces the old files. **`SHELL`**: the app's files kept for offline use.
+   9.1. **`CACHE`**: the cache's name, changed with each release (`ccn-vtube-2026-11-29T1600`), so a new release replaces the old files. **`SHELL`**: the app's files kept for offline use.
 
    9.2. **`install`**: stores every file in `SHELL`, fetched past the browser's own cache, then takes over at once.
 

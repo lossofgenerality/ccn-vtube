@@ -18,6 +18,12 @@ if (OBS) { document.documentElement.classList.add('obs'); document.body.classLis
 const stage = $('stage'), sctx = stage.getContext('2d');
 const tracker = new FaceTracker($('camPreview'));
 const mic = new MicLipSync(); mic.gain = s.micGain;
+function voiceEffect() { // the chosen voice effect, from the settings
+  if (s.voiceFx === 'robot') return { semitones: 0, robot: true };
+  if (s.voiceFx === 'custom') return { semitones: s.pitch, robot: false };
+  return { semitones: parseInt(s.voiceFx, 10) || 0, robot: false };
+}
+mic.setEffect(voiceEffect()); mic.setPlayback(s.voiceOut);
 tracker.filter.setSteadiness(s.steady);
 const r3 = new Renderer3D(), r2 = new Renderer2D();
 r2.source = s.src2d;
@@ -203,6 +209,7 @@ function reflect() {
   document.querySelectorAll('[data-src2d]').forEach((b) => b.classList.toggle('on', b.dataset.src2d === s.src2d));
   $('opts3d').hidden = s.mode !== '3d'; $('opts2d').hidden = s.mode !== '2d'; $('layersBox').hidden = s.src2d !== 'layers';
   $('mirror').checked = s.mirror; $('showCam').checked = s.showCam; $('demo').checked = s.demo; $('sparkles').checked = s.sparkles;
+  $('voiceFx').value = s.voiceFx; $('pitch').value = s.pitch; $('pitchVal').textContent = (s.pitch > 0 ? '+' : '') + s.pitch; $('pitchRow').hidden = s.voiceFx !== 'custom'; $('voiceOut').checked = s.voiceOut;
   $('micGain').value = s.micGain; $('steady').value = s.steady; $('zoom').value = s.zoom; $('height').value = s.height; $('bg').value = s.bg; $('fastMode').value = s.fast;
   $('camPreview').hidden = !(s.showCam && tracker.running);
   $('stageWrap').classList.toggle('checker', s.bg === 'transparent' && !OBS);
@@ -215,6 +222,11 @@ function setExpr(e) { exprTarget = e; reflect(); if (chan) chan.postMessage({ ty
 for (const id of ['mirror', 'showCam', 'demo', 'sparkles']) $(id).onchange = () => { s[id] = $(id).checked; persist(); reflect(); };
 for (const id of ['micGain', 'zoom', 'height', 'steady']) $(id).oninput = () => { s[id] = parseFloat($(id).value); mic.gain = s.micGain; tracker.filter.setSteadiness(s.steady); persist(); };
 $('bg').onchange = () => { s.bg = $('bg').value; persist(); reflect(); };
+$('voiceFx').onchange = () => { s.voiceFx = $('voiceFx').value; mic.setEffect(voiceEffect()); persist(); reflect();
+  if (!mic.on && s.voiceFx !== '0') toast('Switch the microphone on to hear the effect.'); };
+$('pitch').oninput = () => { s.pitch = parseInt($('pitch').value, 10); mic.setEffect(voiceEffect()); persist(); reflect(); };
+$('voiceOut').onchange = () => { s.voiceOut = $('voiceOut').checked; mic.setPlayback(s.voiceOut); persist();
+  if (s.voiceOut) toast('Your changed voice now plays on this device: use headphones, or it will echo.', 6000); };
 $('fastMode').onchange = () => { s.fast = $('fastMode').value; persist(); setFast(s.fast === 'on' || (s.fast === 'auto' && (autoFast || coarse))); };
 
 $('vrmFile').onchange = async (e) => { for (const f of e.target.files) { toast(`Opening ${f.name}…`); await addVRM(await f.arrayBuffer(), f.name); } e.target.value = ''; };

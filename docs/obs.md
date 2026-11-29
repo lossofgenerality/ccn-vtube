@@ -1,6 +1,6 @@
 # Streaming CCN VTube with OBS
 
-*CCNV 1.0a10 · Updated 29 November 2026, 15:50*
+*CCNV 1.0a11 · Updated 29 November 2026, 16:00*
 
 1. **The OBS view.** The page with `?view=obs` shows the avatar alone, without controls. Its address is made by **Open the OBS view** or **Copy its address**, and carries the avatar kind and background, for example `…/ccn-vtube/?view=obs&avatar=3d&bg=transparent`. In the OBS view, double-click (or press H or Esc) to show the controls; do the same to hide them.
 
@@ -25,6 +25,16 @@
    3.3. This source tracks the camera itself. A model is loaded into it in one of two ways: **by address** (from CCNV 1.0a10): put the `.vrm` at a web address that allows other sites to read it (for example on GitHub Pages), add it in the main window by that address, then **Copy its address**: the OBS view's address then carries `&vrm=<address>`, and the source fetches the model each time it starts; or **by hand**: right-click the source → **Interact**, double-click the stage to show the controls, and add the file; it is remembered by that source afterwards. 2D artwork is loaded by hand in the same way.
 
    3.4. On Windows, a camera can usually be used by one program at a time: close the camera in the main CCN VTube window first.
+
+6. **A voice effect on a stream** (from CCNV 1.0a11). OBS normally takes your voice straight from the microphone, so it would not hear the effect. To stream the changed voice:
+
+   6.1. choose the effect, switch the microphone on, and tick **Play my changed voice**; wear headphones;
+
+   6.2. in OBS, mute or remove your usual microphone source, and capture the page's sound instead: with a **Browser Source** (way three), tick **Control audio via OBS**; with **Window Capture** (way two), add **Application Audio Capture** (Windows) or **macOS Screen Capture** with audio (macOS 13 and later), and choose the browser;
+
+   6.3. the changed voice is a few hundredths of a second behind your mouth; if the lips look early, add the same delay to the video in OBS (Advanced Audio Properties, Sync Offset).
+
+   Recorded clips (key R) always carry the changed voice when an effect is on.
 
 4. **Keys** (also in the OBS view): 1 Neutral, 2 Happy, 3 Angry, 4 Sad, 5 Surprised, 6 Relaxed; P star sparkles; B next background; R start or stop recording.
 
