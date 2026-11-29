@@ -1,6 +1,6 @@
 # CCN VTube: reference of every function
 
-*CCNV 1.0a11 · Updated 29 November 2026, 16:00*
+*CCNV 1.0a12 · Updated 29 November 2026, 16:15*
 *By Dara O Shayda and Hikari Noor Hoshino (星野ヌール) · AI System Programming Laboratory*
 
 1. **What this document is.** Every function, method, event handler and message of CCN VTube, file by file, with what it takes, what it gives back, what it changes, and who calls it. Angles are in radians and times in seconds unless a name says `Ms`. "Pose" and "expression weights" are defined once in section 2 and used throughout.
@@ -99,6 +99,22 @@
 
    3.9. **`demoPose(t)`** → a pose made from sines of the time `t`: slow head movement, a blink every 3.7 s, speech in bursts, smiles, brows and gaze. Used by **Demo motion**, by `?demo=1`, and by every development test.
 
+3a. **`src/body.js`: arms and hands** (CCNV 1.0a12).
+
+   3a.1. **`POSE_URL`, `HAND_URL`** (constants): Google's Pose Landmarker (lite) and Hand Landmarker models (Apache 2.0), kept by the service worker after the first download. **`FINGERS`**: each finger's four hand landmarks.
+
+   3a.2. **`toAvatar(p, mirror)`** → a MediaPipe world point (metres; x to the picture's right, y down, z away from the camera) in the avatar's space (x to the avatar's left as the viewer sees it, y up, z towards the viewer); with `mirror`, x reflected.
+
+   3a.3. **`solveHand(world, side, mirror)`** → `{ dir, palm, curl }`: the hand's direction (wrist → base of the middle finger), the way its palm faces (index base × little-finger base, its sign by the avatar's side), and each finger's bend at its three joints (radians, at most 1.7).
+
+   3a.4. **`solveBody(pose, hands, mirror)`** → `{ L, R }`, the avatar's sides: each `{ upper, lower, vis, hand }`: the upper arm's and forearm's directions, how far they can be trusted (the least visibility of shoulder, elbow and wrist), and the hand when found. In a mirror the subject's left arm drives the avatar's right. Each hand found is matched to the nearer pose wrist in the picture (within 12 % of it); the hand model's own left and right labels are not trusted, since they assume a mirrored picture.
+
+   3a.5. **`class BodyTracker`**: **`load()`** creates both landmarkers (GPU, else CPU) the first time; throws if the models cannot be downloaded. **`update(video, nowMs, slow)`**: pose on even frames, hands on odd ones (every sixth frame each in fast mode). **`solve(mirror)`** → `solveBody` of the latest results.
+
+   3a.6. **`packBody(b)`, `unpackBody(b)`**: the solution as plain arrays and back, for the BroadcastChannel.
+
+   3a.7. **`demoBody(t)`** (in `src/tracker.js`): synthetic arms for the demo and the tests: the avatar's left arm waving, its right reaching forward, the hands opening and closing.
+
 4. **`src/audio.js`: microphone lip-sync.**
 
    4.1. **`class MicLipSync`**. Fields: `level` (0 … 1, the mouth opening from the voice), `bright` (0 dark … 1 bright, the colour of the sound), `gain` (the sensitivity slider), `on`.
@@ -159,7 +175,7 @@
 
    5.8. **`frame()`**: places the camera 1.15 m ÷ `zoom` in front, at the head's height less 5 cm, moved by `height`, looking straight ahead. Called by `update`.
 
-   5.9. **`update(pose, expr, dt)`**: advances the clock, frames the camera, computes a breathing offset, and calls `updateVRM` or `updateSample`. Called once per frame.
+   5.9. **`update(pose, expr, dt, body = null, bodyOn = false)`** (the last two from CCNV 1.0a12): advances the clock, frames the camera, computes a breathing offset, and calls `updateVRM` or `updateSample`. Called once per frame.
 
    5.10. **`updateVRM(p, expr, dt, breathe)`** (internal):
 
@@ -177,6 +193,18 @@
 
       5.11.3. The mouth opens with `aa`, `oh`, `ih` and surprise, widens with `ee` and happiness, narrows with `ou` and `oh`; when shut, a smile line shows instead, turned down for sadness or anger. Cheeks redden with happiness.
 
+   5.11a. **Arms and hands** (CCNV 1.0a12).
+
+      5.11a.1. **`buildArmRig(vrm)`**: at load, from the model's rest pose (the T-pose of its normalised bones), learns each upper arm's and forearm's rest direction and each hand's rest direction and palm (facing down) in the bone's own frame, and, for every finger bone (thumb: metacarpal, proximal, distal; others: proximal, intermediate, distal), the axis about which it bends towards the palm (its direction × the palm).
+
+      5.11a.2. **`aimLocal(node, restLocal, dirWorld)`** → the rotation that points a bone along a world direction, given its parent's present orientation. **`frameLocal(node, restDir, restPalm, dirWorld, palmWorld)`** → the rotation that turns a hand's rest frame into the asked-for one.
+
+      5.11a.3. **`poseVRMArms(rig, body, k)`**: for each side, eases (slerp, fraction `k`) the upper arm, forearm, hand and every finger towards the tracked directions and bends when the arm's `vis` exceeds 0.5, otherwise back to rest (arms down at 1.2 rad, forearms slightly bent, fingers a natural 0.15 rad); the thumb bends at 70 %. Tested: bones point within 0.1° of their targets.
+
+      5.11a.4. **The built-in sample** has a shoulder pivot (upper arm), an elbow pivot (forearm) and a hand on each side, aimed with `aimLocal` from a rest direction straight down; a closed hand is drawn a little smaller.
+
+      5.11a.5. **Framing:** while arm tracking is on (`bodyOn`), **`frame()`** steps the camera back by up to 75 % and lowers its aim by 0.2 m, easing over about a quarter of a second, to show from the waist up.
+
    5.12. **`render()`**: draws the scene into its canvas. Called once per frame.
 
 6. **`src/render2d.js`: the 2D avatar.**
@@ -192,6 +220,8 @@
    6.5. **`hasLayers`** (getter) → true when a base layer is present; without it, the built-in character is drawn even if **My artwork** is chosen.
 
    6.6. **`update(pose, expr, dt)`**: keeps the pose and weights and eases `bounce` towards 1 while the mouth is open beyond 0.25 (k = 10). Called once per frame.
+
+   6.6a. **Arms on the built-in 2D character** (CCNV 1.0a12): `update(pose, expr, dt, body, bodyOn)` eases each arm's two segments towards the tracked directions (their x and y, so an arm pointing at the viewer looks shorter) or to hanging; **`drawArms(S)`** draws them as thick rounded sleeves with a hand (smaller when closed), over the body and under the head, only while arm tracking is on; the character is drawn 30 % smaller and a little higher, to show the arms. The layered artwork rig has no arms.
 
    6.7. **`render()`**: clears the canvas and calls `drawLayers` or `drawBuiltin`. Called once per frame.
 
@@ -211,7 +241,7 @@
 
 7. **`src/store.js`: what is kept on the device.**
 
-   7.1. **`DEFAULTS`** (constant): `vrmId` null (CCNV 1.0a10), `voiceFx` `'0'`, `pitch` 0, `voiceOut` false (1.0a11), `mode` `3d`, `src2d` `builtin`, `bg` `transparent`, `mirror` true, `showCam` false, `demo` false, `micGain` 2.5, `steady` 0.5, `zoom` 1, `height` 0, `fast` `auto`, `sparkles` false.
+   7.1. **`DEFAULTS`** (constant): `vrmId` null (CCNV 1.0a10), `voiceFx` `'0'`, `pitch` 0, `voiceOut` false (1.0a11), `body` false (1.0a12), `mode` `3d`, `src2d` `builtin`, `bg` `transparent`, `mirror` true, `showCam` false, `demo` false, `micGain` 2.5, `steady` 0.5, `zoom` 1, `height` 0, `fast` `auto`, `sparkles` false.
 
    7.2. **`loadSettings()`** → the settings from localStorage (key `ccn-vtube-settings`) laid over `DEFAULTS`; the defaults alone if storage is unreadable.
 
@@ -287,6 +317,8 @@
 
    8.16. **`setExpr(e)`**: chooses an expression, marks its button, and sends it to the other window (message `expr`).
 
+   8.16a. **`enableBody()`** (CCNV 1.0a12): with **Track my arms and hands** ticked and the camera running, loads the two extra models the first time (saying so), then sets `tracker.bodyOn`; explains a failure. Called when the camera starts and when the box changes. In the frame loop, the arms come from `demoBody` (with the demo), this window's `BodyTracker`, or the other window (message `pose` now also carries `body`), and are passed to the renderer.
+
    8.17. **`startCamera()`**: disables the button while starting; `FaceTracker.start`; switches the demo off; on failure explains it (camera refused, or the model could not be downloaded).
 
    8.18. **The camera button** starts or stops the camera; **the microphone button** starts or stops `MicLipSync` and marks itself on or off.
@@ -299,7 +331,7 @@
 
    8.22. **Keys** (not while typing in a text field or choosing from a list, nor with Ctrl, Cmd or Alt): 1–6 the expressions; P sparkles; B the next background; R recording; `]` and `[` the next and previous character; in the OBS view, Esc or H shows or hides the controls (as does a double-click on the stage).
 
-   8.23. **Messages on the BroadcastChannel `ccn-vtube`:** `{ type: 'pose', pose }` from whichever window tracks; `{ type: 'expr', e }` both ways; `{ type: 'settings', s }`, `{ type: 'useVRM', id }` (a character chosen: the OBS view opens it from the device) and `{ type: 'reload' }` (the 2D artwork changed) from the main window, acted on by the OBS view only.
+   8.23. **Messages on the BroadcastChannel `ccn-vtube`:** `{ type: 'pose', pose, body }` from whichever window tracks (`body` from CCNV 1.0a12); `{ type: 'expr', e }` both ways; `{ type: 'settings', s }`, `{ type: 'useVRM', id }` (a character chosen: the OBS view opens it from the device) and `{ type: 'reload' }` (the 2D artwork changed) from the main window, acted on by the OBS view only.
 
    8.24. **Installation.**
 
@@ -325,7 +357,7 @@
 
 9. **`sw.js`: the service worker.**
 
-   9.1. **`CACHE`**: the cache's name, changed with each release (`ccn-vtube-2026-11-29T1600`), so a new release replaces the old files. **`SHELL`**: the app's files kept for offline use.
+   9.1. **`CACHE`**: the cache's name, changed with each release (`ccn-vtube-2026-11-29T1615`), so a new release replaces the old files. **`SHELL`**: the app's files kept for offline use.
 
    9.2. **`install`**: stores every file in `SHELL`, fetched past the browser's own cache, then takes over at once.
 

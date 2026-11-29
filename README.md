@@ -1,6 +1,6 @@
 # CCN VTube
 
-*CCNV 1.0a11 · Updated 29 November 2026, 16:00 · By Dara O Shayda and Hikari Noor Hoshino (星野ヌール)*
+*CCNV 1.0a12 · Updated 29 November 2026, 16:15 · By Dara O Shayda and Hikari Noor Hoshino (星野ヌール)*
 *AI System Programming Laboratory*
 
 1. **How it is delivered.** CCN VTube is one installable web app, served from GitHub Pages: it installs on Windows, macOS, Linux, ChromeOS, iPhone, iPad and Android with its own icon and window, works offline after the first visit, and updates itself at its next start. No store build is made unless the owner says so (`common/app-delivery.md` in GitHub ccn-hoshino-and-colleagues). How to install it, and how it is used on a phone, is in **[docs/mobile.md](docs/mobile.md)**.
@@ -11,7 +11,7 @@
 
    2.2. **2D:** the built-in CCN drawn character, or a layered rig from your own artwork (a base, eyes open and closed, three mouths).
 
-   2.3. **Tracking:** head turn, nod and tilt, blinks (each eye), eyebrows, gaze and mouth shapes, from MediaPipe Face Landmarker running in the browser.
+   2.3. **Tracking:** head turn, nod and tilt, blinks (each eye), eyebrows, gaze and mouth shapes, from MediaPipe Face Landmarker running in the browser; and, when chosen, **arms, hands and fingers** (MediaPipe Pose and Hand Landmarkers).
 
    2.4. **Voice:** microphone lip-sync; the mouth opens with the voice, shaped by the brightness of the sound; **voice effects** (higher, lower, any pitch from −12 to +12 semitones, or a robot voice), heard in recorded clips and, when chosen, played for OBS to capture.
 
@@ -41,7 +41,7 @@
 
    4.7. [branding/README.md](branding/README.md): the CCNV logo, wordmark and icons.
 
-5. **Version.** The release carries one version string, **CCNV 1.0a11** (CCN VTube, release 1.0, alpha 11), shown at the foot of the controls. The commits behind each version are listed in `releases/`.
+5. **Version.** The release carries one version string, **CCNV 1.0a12** (CCN VTube, release 1.0, alpha 12), shown at the foot of the controls. The commits behind each version are listed in `releases/`.
 
 6. **Running it locally.** Any static web server will do, for example `python3 -m http.server 8000` in this folder, then `http://localhost:8000/`. The camera and microphone work only on `https://` addresses and on `localhost`. Adding `?demo=1` moves the avatar without a camera.
 

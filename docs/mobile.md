@@ -1,6 +1,6 @@
 # CCN VTube on computers, phones and tablets
 
-*CCNV 1.0a11 · Updated 29 November 2026, 16:00*
+*CCNV 1.0a12 · Updated 29 November 2026, 16:15*
 
 1. **The decision.** CCN VTube follows CCN's rule for every app (`common/app-delivery.md` in GitHub ccn-hoshino-and-colleagues): one installable web app, no store builds unless the owner says so. It needs no CCN Cloud kernel: tracking, drawing and recording all run on the device.
 

@@ -1,6 +1,7 @@
 // CCN VTube · the application: tracking → pose → 2D or 3D avatar → stage (backgrounds, sparkles) → OBS / recording
 // © Computational Classnotes · CC BY-NC-SA 4.0
-import { FaceTracker, neutralPose, mirrorPose, smoothPose, demoPose } from './tracker.js';
+import { FaceTracker, neutralPose, mirrorPose, smoothPose, demoPose, demoBody } from './tracker.js';
+import { packBody, unpackBody } from './body.js';
 import { MicLipSync } from './audio.js';
 import { Renderer3D } from './render3d.js';
 import { Renderer2D, LAYERS } from './render2d.js';
@@ -30,7 +31,7 @@ r2.source = s.src2d;
 const chan = 'BroadcastChannel' in window ? new BroadcastChannel('ccn-vtube') : null;
 
 let pose = neutralPose(), expr = { neutral: 1 }, exprTarget = 'neutral';
-let remote = { pose: null, at: 0 }, fast = s.fast === 'on', autoFast = false, lowSince = 0;
+let lastBody = null, remote = { pose: null, body: null, at: 0 }, fast = s.fast === 'on', autoFast = false, lowSince = 0;
 let W = 0, H = 0, PR = 1, last = performance.now(), fpsAcc = 0, fpsN = 0, fps = 60, t0 = performance.now();
 let idleBlinkAt = 2, idleBlink = 0, recorder = null, chunks = [];
 
@@ -107,16 +108,25 @@ function loop(now) {
     target.ee = Math.max(target.ee, lvl * Math.max(0, mic.bright - 0.5) * 1.6);
     target.ou = Math.max(target.ou, lvl * Math.max(0, 0.5 - mic.bright) * 1.6); }
   pose = smoothPose(pose, target, dt * ease);
-  if (chan && (source === 'camera' || source === 'demo')) chan.postMessage({ type: 'pose', pose }); // whichever window tracks, leads
+  if (chan && (source === 'camera' || source === 'demo')) chan.postMessage({ type: 'pose', pose, body: lastBody }); // whichever window tracks, leads
   $('trackState').textContent = source;
 
   // expressions fade in and out
   const k = 1 - Math.exp(-dt * 8);
   for (const e of ['neutral', 'happy', 'angry', 'sad', 'surprised', 'relaxed']) expr[e] = (expr[e] || 0) + ((e === exprTarget ? 1 : 0) - (expr[e] || 0)) * k;
 
+  // arms and hands (CCNV 1.0a12): from the demo, this window's camera, or the other window
+  let body = null;
+  if (s.body) {
+    if (s.demo) body = demoBody(t);
+    else if (tracker.running && tracker.bodyOn && tracker.bodyTracker.ready) body = tracker.bodyTracker.solve(s.mirror);
+    else if (remote.body && now - remote.at < 600) body = unpackBody(remote.body);
+  }
+  lastBody = body ? packBody(body) : null;
+
   const r = s.mode === '3d' ? r3 : r2;
   r.zoom = s.zoom; r.height = s.height;
-  r.update(pose, expr, dt); r.render();
+  r.update(pose, expr, dt, body, !!s.body); r.render();
   sctx.setTransform(1, 0, 0, 1, 0, 0); sctx.clearRect(0, 0, stage.width, stage.height);
   drawBackground(sctx, stage.width, stage.height, t);
   sctx.drawImage(r.canvas, 0, 0, stage.width, stage.height);
@@ -208,7 +218,7 @@ function reflect() {
   document.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('on', b.dataset.mode === s.mode));
   document.querySelectorAll('[data-src2d]').forEach((b) => b.classList.toggle('on', b.dataset.src2d === s.src2d));
   $('opts3d').hidden = s.mode !== '3d'; $('opts2d').hidden = s.mode !== '2d'; $('layersBox').hidden = s.src2d !== 'layers';
-  $('mirror').checked = s.mirror; $('showCam').checked = s.showCam; $('demo').checked = s.demo; $('sparkles').checked = s.sparkles;
+  $('body').checked = !!s.body; $('mirror').checked = s.mirror; $('showCam').checked = s.showCam; $('demo').checked = s.demo; $('sparkles').checked = s.sparkles;
   $('voiceFx').value = s.voiceFx; $('pitch').value = s.pitch; $('pitchVal').textContent = (s.pitch > 0 ? '+' : '') + s.pitch; $('pitchRow').hidden = s.voiceFx !== 'custom'; $('voiceOut').checked = s.voiceOut;
   $('micGain').value = s.micGain; $('steady').value = s.steady; $('zoom').value = s.zoom; $('height').value = s.height; $('bg').value = s.bg; $('fastMode').value = s.fast;
   $('camPreview').hidden = !(s.showCam && tracker.running);
@@ -219,7 +229,7 @@ document.querySelectorAll('[data-mode]').forEach((b) => b.onclick = () => { s.mo
 document.querySelectorAll('[data-src2d]').forEach((b) => b.onclick = () => { s.src2d = r2.source = b.dataset.src2d; persist(); reflect(); });
 document.querySelectorAll('[data-expr]').forEach((b) => b.onclick = () => setExpr(b.dataset.expr));
 function setExpr(e) { exprTarget = e; reflect(); if (chan) chan.postMessage({ type: 'expr', e }); }
-for (const id of ['mirror', 'showCam', 'demo', 'sparkles']) $(id).onchange = () => { s[id] = $(id).checked; persist(); reflect(); };
+for (const id of ['mirror', 'showCam', 'demo', 'sparkles', 'body']) $(id).onchange = () => { s[id] = $(id).checked; persist(); reflect(); if (id === 'body') enableBody(); };
 for (const id of ['micGain', 'zoom', 'height', 'steady']) $(id).oninput = () => { s[id] = parseFloat($(id).value); mic.gain = s.micGain; tracker.filter.setSteadiness(s.steady); persist(); };
 $('bg').onchange = () => { s.bg = $('bg').value; persist(); reflect(); };
 $('voiceFx').onchange = () => { s.voiceFx = $('voiceFx').value; mic.setEffect(voiceEffect()); persist(); reflect();
@@ -248,9 +258,17 @@ document.querySelectorAll('[data-layer]').forEach((inp) => inp.onchange = async 
   if (chan) chan.postMessage({ type: 'reload' }); });
 $('clearLayers').onclick = async () => { for (const L of LAYERS) { r2.setLayer(L, null); await delFile('layer:' + L); } showLayers(); if (chan) chan.postMessage({ type: 'reload' }); };
 
+/** Arms and hands (CCNV 1.0a12): loads the two extra models the first time, then tracks them with the face. */
+async function enableBody() {
+  tracker.bodyOn = false;
+  if (!s.body || !tracker.running) return;
+  if (!tracker.bodyTracker.ready) toast('Loading the arm and hand models…', 20000);
+  try { await tracker.bodyTracker.load(); tracker.bodyOn = true; toast('Arms and hands are tracked. Keep your elbows in the picture.'); }
+  catch (e) { console.error(e); toast(`Arms and hands cannot be tracked: ${e.message}`, 8000); }
+}
 async function startCamera() {
   $('camBtn').disabled = true; $('trackState').textContent = 'starting camera…';
-  try { await tracker.start(); $('camBtn').textContent = 'Stop camera'; if (s.demo) { s.demo = false; persist(); } }
+  try { await tracker.start(); $('camBtn').textContent = 'Stop camera'; if (s.demo) { s.demo = false; persist(); } enableBody(); }
   catch (e) { console.error(e); toast(e.name === 'NotAllowedError' ? 'The camera was not allowed. Allow it in the browser to track your face.' : `The camera could not start: ${e.message}`, 6000); }
   $('camBtn').disabled = false; reflect();
 }
@@ -308,7 +326,7 @@ if (OBS) stage.ondblclick = () => document.body.classList.toggle('panel-open');
 
 /* ---------- the OBS view listens to the main window ---------- */
 if (chan) chan.onmessage = async ({ data }) => {
-  if (data.type === 'pose') { remote = { pose: data.pose, at: performance.now() }; return; }
+  if (data.type === 'pose') { remote = { pose: data.pose, body: data.body || null, at: performance.now() }; return; }
   if (data.type === 'expr') { exprTarget = data.e; reflect(); return; }
   if (!OBS) return; // settings and files flow from the main window to the OBS view
   if (data.type === 'settings') { Object.assign(s, data.s); r2.source = s.src2d; mic.gain = s.micGain; resize(); reflect(); }

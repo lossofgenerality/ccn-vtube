@@ -82,12 +82,96 @@ function buildSampleAvatar() {
     const c = new THREE.Mesh(new THREE.CircleGeometry(0.02, 24), flat(0xff8fa6, { transparent: true, opacity: 0.25 }));
     c.position.set(side * 0.085, -0.04, 0.112); c.rotation.y = side * 0.5; head.add(c); cheeks.push(c);
   }
-  // arms resting at the sides
+  // arms: a shoulder pivot with the upper arm, an elbow pivot with the forearm, and a hand (CCNV 1.0a12)
+  const arms = {};
   for (const side of [-1, 1]) {
-    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.22, 6, 16), toon(0x2c3170));
-    arm.position.set(side * 0.2, 0.93, 0); arm.rotation.z = side * 0.18; body.add(arm);
+    const shoulder = new THREE.Group(); shoulder.position.set(side * 0.2, 1.1, 0); body.add(shoulder);
+    const up = new THREE.Mesh(new THREE.CapsuleGeometry(0.047, 0.12, 6, 16), toon(0x2c3170)); up.position.y = -0.1; shoulder.add(up);
+    const elbow = new THREE.Group(); elbow.position.y = -0.2; shoulder.add(elbow);
+    const fore = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.11, 6, 16), toon(0x2c3170)); fore.position.y = -0.095; elbow.add(fore);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.042, 20, 14), toon(0xffe0cf)); hand.position.y = -0.2; elbow.add(hand);
+    shoulder.rotation.z = side * 0.18;
+    arms[side > 0 ? 'L' : 'R'] = { shoulder, elbow, hand, side }; // the avatar's left arm is on +x
   }
-  return { root, body, neck, head, eyes, mouth, smileLine, cheeks, headY: 1.36 };
+  return { root, body, neck, head, eyes, mouth, smileLine, cheeks, arms, headY: 1.36 };
+}
+
+// ---------- arms and hands on a VRM model (CCNV 1.0a12) ----------
+const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4();
+const DOWN = new THREE.Vector3(0, -1, 0);
+const JOINTS = { thumb: ['ThumbMetacarpal', 'ThumbProximal', 'ThumbDistal'], index: ['IndexProximal', 'IndexIntermediate', 'IndexDistal'],
+  middle: ['MiddleProximal', 'MiddleIntermediate', 'MiddleDistal'], ring: ['RingProximal', 'RingIntermediate', 'RingDistal'],
+  little: ['LittleProximal', 'LittleIntermediate', 'LittleDistal'] };
+
+/** Learns, from the model's rest pose (the T-pose of its normalised bones), each arm bone's direction and each
+ *  hand's palm in the bone's own frame, and the axis about which each finger bone bends towards the palm. Then any
+ *  direction asked for can be turned into a rotation of that bone, whatever the model's own proportions. */
+function buildArmRig(vrm) {
+  const h = vrm.humanoid, node = (n) => h.getNormalizedBoneNode(n);
+  vrm.scene.updateMatrixWorld(true);
+  const wpos = (o) => o.getWorldPosition(new THREE.Vector3()), wq = (o) => o.getWorldQuaternion(new THREE.Quaternion());
+  const toLocal = (o, v) => v.clone().applyQuaternion(wq(o).invert()).normalize();
+  const rig = {};
+  for (const [side, pre] of [['L', 'left'], ['R', 'right']]) {
+    const up = node(pre + 'UpperArm'), lo = node(pre + 'LowerArm'), ha = node(pre + 'Hand'), mid = node(pre + 'MiddleProximal');
+    if (!up || !lo || !ha) continue;
+    const handDirW = mid ? wpos(mid).sub(wpos(ha)).normalize() : wpos(ha).sub(wpos(lo)).normalize();
+    const palmW = new THREE.Vector3(0, -1, 0); // in a T-pose, palms face down
+    const fingers = [];
+    for (const [name, joints] of Object.entries(JOINTS)) {
+      joints.forEach((j, k) => {
+        const n = node(pre + j); if (!n) return;
+        const next = joints[k + 1] && node(pre + joints[k + 1]);
+        const dirW = next ? wpos(next).sub(wpos(n)).normalize() : (k > 0 && node(pre + joints[k - 1]) ? wpos(n).sub(wpos(node(pre + joints[k - 1]))).normalize() : handDirW.clone());
+        // bending moves a finger from its direction towards the palm: about the axis direction × palm
+        const axisW = dirW.clone().cross(palmW).normalize();
+        if (axisW.lengthSq() < 0.5) return;
+        fingers.push({ node: n, finger: name, joint: k, axis: toLocal(n, axisW) });
+      });
+    }
+    rig[side] = {
+      upper: { node: up, rest: toLocal(up, wpos(lo).sub(wpos(up))) },
+      lower: { node: lo, rest: toLocal(lo, wpos(ha).sub(wpos(lo))) },
+      hand: { node: ha, dir: toLocal(ha, handDirW), palm: toLocal(ha, palmW) },
+      fingers,
+      restUpper: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, side === 'L' ? -1.2 : 1.2)),
+      restLower: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, side === 'L' ? -0.2 : 0.2, 0)),
+    };
+  }
+  return rig;
+}
+
+/** The rotation that turns a bone's rest direction (in its own frame) to point along `dirWorld`, given its parent. */
+function aimLocal(node, restLocal, dirWorld) {
+  node.parent.getWorldQuaternion(_q); _q.invert();
+  const d = dirWorld.clone().applyQuaternion(_q).normalize();
+  return new THREE.Quaternion().setFromUnitVectors(restLocal, d);
+}
+/** The rotation that turns a hand's rest frame (direction, palm) into the asked-for frame. */
+function frameLocal(node, restDir, restPalm, dirWorld, palmWorld) {
+  node.parent.getWorldQuaternion(_q); _q.invert();
+  const basis = (d, n) => { const x = d.clone().normalize(), z = x.clone().cross(n).normalize(), y = z.clone().cross(x); return _m2.clone().makeBasis(x, y, z); };
+  const target = basis(dirWorld.clone().applyQuaternion(_q), palmWorld.clone().applyQuaternion(_q));
+  const rest = basis(restDir, restPalm);
+  return new THREE.Quaternion().setFromRotationMatrix(target.multiply(rest.invert()));
+}
+
+/** Moves a VRM model's arms, hands and fingers towards the tracked `body`, or back to rest; `k` is the easing. */
+function poseVRMArms(rig, body, k) {
+  for (const side of ['L', 'R']) {
+    const r = rig[side]; if (!r) continue;
+    const arm = body && body[side], tracked = !!arm && arm.vis > 0.5;
+    r.upper.node.quaternion.slerp(tracked ? aimLocal(r.upper.node, r.upper.rest, arm.upper) : r.restUpper, k);
+    r.upper.node.updateMatrixWorld(true);
+    r.lower.node.quaternion.slerp(tracked ? aimLocal(r.lower.node, r.lower.rest, arm.lower) : r.restLower, k);
+    r.lower.node.updateMatrixWorld(true);
+    const hand = tracked && arm.hand;
+    r.hand.node.quaternion.slerp(hand ? frameLocal(r.hand.node, r.hand.dir, r.hand.palm, hand.dir, hand.palm) : _q2.identity(), k);
+    for (const f of r.fingers) {
+      const bend = hand ? hand.curl[f.finger][f.joint] * (f.finger === 'thumb' ? 0.7 : 1) : 0.15; // at rest, a slight natural curl
+      f.node.quaternion.slerp(new THREE.Quaternion().setFromAxisAngle(f.axis, bend), k);
+    }
+  }
 }
 
 export class Renderer3D {
@@ -102,7 +186,7 @@ export class Renderer3D {
     const key = new THREE.DirectionalLight(0xffffff, 1.8); key.position.set(0.6, 2.2, 2.4); this.scene.add(key);
     this.sample = buildSampleAvatar(); this.scene.add(this.sample.root);
     this.vrm = null; this.headY = this.sample.headY;
-    this.zoom = 1; this.height = 0; this.t = 0;
+    this.zoom = 1; this.height = 0; this.t = 0; this.wide = 0;
     this.loader = new GLTFLoader(); this.loader.register((p) => new VRMLoaderPlugin(p));
   }
   setSize(w, h, pixelRatio) {
@@ -124,6 +208,7 @@ export class Renderer3D {
     const hb = vrm.humanoid.getRawBoneNode('head');
     if (hb) { hb.getWorldPosition(p); this.headY = p.y + 0.06; } else this.headY = 1.4;
     if (vrm.lookAt) vrm.lookAt.autoUpdate = false;
+    this.armRig = buildArmRig(vrm);
     return vrm;
   }
   unloadVRM() {
@@ -132,23 +217,27 @@ export class Renderer3D {
     this.vrm = null; this.sample.root.visible = true; this.headY = this.sample.headY;
   }
   frame() {
-    const d = 1.15 / this.zoom, y = this.headY - 0.05 - this.height * 0.5;
+    // the face fills the picture; with arm tracking on (`wide` → 1) the camera steps back to show from the waist up
+    const d = (1.15 / this.zoom) * (1 + 0.75 * this.wide), y = this.headY - 0.05 - 0.2 * this.wide - this.height * 0.5;
     this.camera.position.set(0, y + 0.02, d); this.camera.lookAt(0, y, 0);
   }
-  update(pose, expr, dt) {
+  /** `body`: the tracked arms and hands (CCNV 1.0a12), or null when arm tracking is off. */
+  update(pose, expr, dt, body = null, bodyOn = false) {
+    this.wide += ((bodyOn ? 1 : 0) - this.wide) * (1 - Math.exp(-dt * 4)); // frame the upper body while arms are tracked
     this.t += dt; this.frame();
     const breathe = Math.sin(this.t * 2.2) * 0.012;
-    if (this.vrm) this.updateVRM(pose, expr, dt, breathe); else this.updateSample(pose, expr, breathe);
+    const k = 1 - Math.exp(-dt * 12); // arms ease towards their target
+    if (this.vrm) this.updateVRM(pose, expr, dt, breathe, body, k); else this.updateSample(pose, expr, breathe, body, k);
   }
-  updateVRM(p, expr, dt, breathe) {
+  updateVRM(p, expr, dt, breathe, body, k) {
     const h = this.vrm.humanoid;
     const set = (name, x, y, z) => { const n = h.getNormalizedBoneNode(name); if (n) n.rotation.set(x, y, z); };
     set('head', p.pitch * 0.6, p.yaw * 0.6, p.roll * 0.6);
     set('neck', p.pitch * 0.3, p.yaw * 0.3, p.roll * 0.3);
     set('spine', breathe + p.pitch * 0.05, p.yaw * 0.12, p.roll * 0.1);
     set('chest', breathe, 0, 0);
-    set('leftUpperArm', 0, 0, -1.2); set('rightUpperArm', 0, 0, 1.2);
-    set('leftLowerArm', 0, -0.2, 0); set('rightLowerArm', 0, 0.2, 0);
+    // arms, hands and fingers: towards the tracked body, or to rest (CCNV 1.0a12; before, always at rest)
+    if (this.armRig) { this.vrm.scene.updateMatrixWorld(true); poseVRMArms(this.armRig, body, k); }
     const em = this.vrm.expressionManager;
     if (em) {
       const happy = Math.max(expr.happy || 0, smileToHappy(p.smile));
@@ -162,12 +251,22 @@ export class Renderer3D {
     if (this.vrm.lookAt) { this.vrm.lookAt.yaw = p.gazeX * 14; this.vrm.lookAt.pitch = p.gazeY * 10; }
     this.vrm.update(dt);
   }
-  updateSample(p, expr, breathe) {
+  updateSample(p, expr, breathe, body, k) {
     const s = this.sample;
     s.head.rotation.set(p.pitch * 0.7, p.yaw * 0.7, p.roll * 0.7);
     s.neck.rotation.set(p.pitch * 0.25, p.yaw * 0.25, p.roll * 0.25);
     s.body.rotation.set(0, p.yaw * 0.1, p.roll * 0.08);
     s.body.position.y = breathe * 0.4;
+    s.body.updateMatrixWorld(true);
+    for (const side of ['L', 'R']) { // arms (CCNV 1.0a12): towards the tracked body, or hanging at rest
+      const a = s.arms[side], arm = body && body[side], tracked = !!arm && arm.vis > 0.5;
+      const restQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, (a.side) * 0.18));
+      a.shoulder.quaternion.slerp(tracked ? aimLocal(a.shoulder, DOWN, arm.upper) : restQ, k);
+      a.shoulder.updateMatrixWorld(true);
+      a.elbow.quaternion.slerp(tracked ? aimLocal(a.elbow, DOWN, arm.lower) : _q2.identity(), k);
+      const fist = tracked && arm.hand ? (arm.hand.curl.middle[0] + arm.hand.curl.middle[1]) / 3 : 0;
+      a.hand.scale.setScalar(1 - 0.25 * Math.min(1, fist)); // a closed hand is a little smaller
+    }
     const angry = expr.angry || 0, sad = expr.sad || 0, surprised = expr.surprised || 0, happy = Math.max(expr.happy || 0, smileToHappy(p.smile));
     const relaxed = expr.relaxed || 0;
     for (const e of s.eyes) {

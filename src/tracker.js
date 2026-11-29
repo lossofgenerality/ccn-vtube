@@ -2,6 +2,7 @@
 // © Computational Classnotes · CC BY-NC-SA 4.0
 import { FaceLandmarker, FilesetResolver } from '../vendor/mediapipe/vision_bundle.mjs';
 import { Matrix4, Quaternion, Euler, Vector3 } from 'three';
+import { BodyTracker } from './body.js';
 
 // Google's published face model; the service worker keeps a copy after the first visit.
 export const MODEL_URL =
@@ -241,6 +242,7 @@ export class FaceTracker {
     this.lastTime = -1; this.raw = null; this.frame = 0; this.halfRate = false;
     this.eyes = new EyeCloser(); this.filter = new PoseFilter(0.5); this.lastMs = 0;
     this.lostFor = 0; this.hist = []; this.rec = null;
+    this.bodyTracker = new BodyTracker(); this.bodyOn = false; // arms and hands (CCNV 1.0a12), off unless chosen
   }
   async start() {
     this.stream = await navigator.mediaDevices.getUserMedia({
@@ -331,6 +333,7 @@ export class FaceTracker {
     try {
       const res = this.landmarker.detectForVideo(this.video, nowMs);
       this.process(res, nowMs, (this.video.videoWidth / this.video.videoHeight) || 4 / 3);
+      if (this.bodyOn) this.bodyTracker.update(this.video, nowMs, this.halfRate);
     } catch (e) { console.warn(e); }
     return this.raw;
   }
@@ -346,4 +349,18 @@ export function demoPose(t) {
   p.smile = Math.max(0, Math.sin(t * 0.4)) * 0.8; p.browUp = Math.max(0, Math.sin(t * 0.6 + 2)) * 0.6;
   p.gazeX = Math.sin(t * 0.8) * 0.5; p.gazeY = Math.sin(t * 0.6) * 0.3;
   return p;
+}
+
+/** Synthetic arms and hands for the demo switch and for tests (CCNV 1.0a12): the avatar's left arm waves, its
+ *  right arm rests then reaches forward, and the hands open and close. In the avatar's space (see body.js). */
+export function demoBody(t) {
+  const v = (x, y, z) => new Vector3(x, y, z).normalize();
+  const wave = Math.sin(t * 3) * 0.5, curl = (Math.sin(t * 1.3) + 1) * 0.6;
+  const fingers = (c) => ({ thumb: [c * 0.5, c * 0.5, c * 0.5], index: [c, c, c], middle: [c, c, c], ring: [c, c, c], little: [c, c, c] });
+  return {
+    L: { upper: v(0.7, 0.55, 0.15), lower: v(0.25 + wave, 1, 0.1), vis: 1,
+      hand: { dir: v(0.2 + wave * 0.6, 1, 0.15), palm: v(0, 0, 1), curl: fingers(curl * 0.3) } },
+    R: { upper: v(-0.35, -0.9, 0.35 + Math.max(0, Math.sin(t * 0.7)) * 0.8), lower: v(-0.1, -0.3, 1), vis: 1,
+      hand: { dir: v(-0.1, -0.2, 1), palm: v(0, -1, 0), curl: fingers(curl) } },
+  };
 }

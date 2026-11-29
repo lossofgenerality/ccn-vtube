@@ -13,7 +13,18 @@ export class Renderer2D {
   setSize(w, h, pixelRatio) { this.canvas.width = Math.round(w * pixelRatio); this.canvas.height = Math.round(h * pixelRatio); }
   setLayer(name, bitmap) { if (bitmap) this.layers[name] = bitmap; else delete this.layers[name]; }
   get hasLayers() { return !!this.layers.base; }
-  update(pose, expr, dt) { this.t += dt; this.pose = pose; this.expr = expr;
+  /** `body`: the tracked arms (CCNV 1.0a12), or null when arm tracking is off (then no arms are drawn, as before). */
+  update(pose, expr, dt, body = null, bodyOn = false) { this.t += dt; this.pose = pose; this.expr = expr; this.bodyOn = bodyOn;
+    // each arm's two segments as 2D directions (screen y down), eased; when an arm is not seen, it hangs
+    const k = 1 - Math.exp(-dt * 12);
+    this.arms = this.arms || { L: { up: [0.25, 1], lo: [0.1, 1] }, R: { up: [-0.25, 1], lo: [-0.1, 1] } };
+    for (const side of ['L', 'R']) {
+      const a = body && body[side], seen = !!a && a.vis > 0.5, sgn = side === 'L' ? 1 : -1;
+      const tu = seen ? [a.upper.x, -a.upper.y] : [0.25 * sgn, 1], tl = seen ? [a.lower.x, -a.lower.y] : [0.1 * sgn, 1];
+      const m = this.arms[side];
+      for (let i = 0; i < 2; i++) { m.up[i] += (tu[i] - m.up[i]) * k; m.lo[i] += (tl[i] - m.lo[i]) * k; }
+      m.fist = seen && a.hand ? Math.min(1, (a.hand.curl.middle[0] + a.hand.curl.middle[1]) / 2) : 0;
+    }
     const talk = Math.max(pose.aa, pose.oh, pose.ih);
     this.bounce += ((talk > 0.25 ? 1 : 0) - this.bounce) * (1 - Math.exp(-dt * 10)); }
   render() {
@@ -42,11 +53,25 @@ export class Renderer2D {
     ctx.restore();
   }
 
+  /** The built-in character's arms, in the body's frame: from each shoulder, an upper arm and a forearm drawn as
+   *  thick rounded sleeves, foreshortened as they point towards or away from the viewer, and a hand. */
+  drawArms(S) {
+    const { ctx } = this;
+    for (const side of ['L', 'R']) {
+      const m = this.arms[side], sx = (side === 'L' ? 82 : -82) * S, sy = 22 * S;
+      const ex = sx + m.up[0] * 72 * S, ey = sy + m.up[1] * 72 * S, wx = ex + m.lo[0] * 66 * S, wy = ey + m.lo[1] * 66 * S;
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#2c3170'; ctx.lineWidth = 30 * S;
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.lineTo(wx, wy); ctx.stroke();
+      ctx.fillStyle = '#ffe3d3'; ctx.beginPath(); ctx.arc(wx, wy, (15 - 4 * m.fist) * S, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
   /** An original CCN character, drawn with paths; parallax gives a sense of depth when the head turns. */
   drawBuiltin() {
     const { ctx, canvas, pose: p, expr } = this;
-    const S = Math.min(canvas.width, canvas.height) / 420 * this.zoom;
-    const cx = canvas.width / 2, base = canvas.height * (0.62 - this.height * 0.5);
+    this.wide = (this.wide || 0) + ((this.bodyOn ? 1 : 0) - (this.wide || 0)) * 0.08; // smaller, to show the arms
+    const S = Math.min(canvas.width, canvas.height) / 420 * this.zoom * (1 - 0.3 * this.wide);
+    const cx = canvas.width / 2, base = canvas.height * (0.62 - 0.1 * this.wide - this.height * 0.5);
     const breathe = Math.sin(this.t * 2.2) * 2 * S;
     const happy = Math.max(expr.happy || 0, smileToHappy(p.smile)), angry = expr.angry || 0, sad = expr.sad || 0;
     const surprised = expr.surprised || 0, relaxed = expr.relaxed || 0;
@@ -59,6 +84,7 @@ export class Renderer2D {
     ctx.bezierCurveTo(80 * S, -10 * S, 118 * S, 40 * S, 120 * S, 160 * S); ctx.closePath(); ctx.fill();
     ctx.fillStyle = '#ffcf4a'; ctx.beginPath(); ctx.ellipse(0, -8 * S, 34 * S, 12 * S, 0, 0, Math.PI * 2); ctx.fill();
     ctx.beginPath(); ctx.arc(40 * S, 50 * S, 10 * S, 0, Math.PI * 2); ctx.fill();
+    if (this.bodyOn) this.drawArms(S); // arms (CCNV 1.0a12): over the body, under the head
     ctx.restore();
 
     // head

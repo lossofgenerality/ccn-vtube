@@ -1,6 +1,6 @@
 # Avatars for CCN VTube
 
-*CCNV 1.0a11 · Updated 29 November 2026, 16:00*
+*CCNV 1.0a12 · Updated 29 November 2026, 16:15*
 
 1. **The rule.** Every avatar used with CCN VTube is original or properly licensed: the built-in CCN avatars, the user's own VRoid model, or a model whose licence allows streaming. Characters belonging to others are not used.
 
@@ -22,7 +22,7 @@
 
    2.3. What moves: head, neck and spine; blinks for each eye; the mouth shapes aa, ih, ou, ee and oh; gaze; and the expressions happy, angry, sad, surprised and relaxed, where the model has them.
 
-   2.4. Arms rest at the sides; hand and body tracking are planned for a later release.
+   2.4. **Arms, hands and fingers** (from CCNV 1.0a12): tick **Track my arms and hands** under *Tracking and voice*. The camera then needs to see your elbows, so sit back a little; the view steps back to show the avatar from the waist up. An arm the camera cannot see rests at the side. It uses more power: on a phone or a slow computer, fast mode follows the arms less often.
 
 3. **2D: your own artwork.**
 
