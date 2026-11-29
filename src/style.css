@@ -67,3 +67,8 @@ body.obs.panel-open #panel { display: block; position: absolute; right: 0; top: 
   #panel { width: auto; flex: 1; border-left: 0; border-top: 1px solid var(--line); }
   #camPreview { width: 110px; }
 }
+
+/* links to the VRM hubs */
+.hubs { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; }
+.hubs a { display: inline-block; margin: 3px 6px 3px 0; padding: 6px 10px; border-radius: 99px; background: #262955; color: var(--accent); text-decoration: none; font-size: 13.5px; }
+.hubs a:hover { outline: 1px solid var(--accent2); }

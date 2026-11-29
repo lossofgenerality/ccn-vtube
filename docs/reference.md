@@ -1,6 +1,6 @@
 # CCN VTube: reference of every function
 
-*CCNV 1.0a3 · Updated 29 November 2026, 00:35*
+*CCNV 1.0a4 · Updated 29 November 2026, 02:45*
 *By Dara O Shayda and Hikari Noor Hoshino (星野ヌール) · AI System Programming Laboratory*
 
 1. **What this document is.** Every function, method, event handler and message of CCN VTube, file by file, with what it takes, what it gives back, what it changes, and who calls it. Angles are in radians and times in seconds unless a name says `Ms`. "Pose" and "expression weights" are defined once in section 2 and used throughout.
@@ -257,7 +257,7 @@
 
 9. **`sw.js`: the service worker.**
 
-   9.1. **`CACHE`**: the cache's name, changed with each release (`ccn-vtube-2026-11-29T0035`), so a new release replaces the old files. **`SHELL`**: the app's files kept for offline use.
+   9.1. **`CACHE`**: the cache's name, changed with each release (`ccn-vtube-2026-11-29T0245`), so a new release replaces the old files. **`SHELL`**: the app's files kept for offline use.
 
    9.2. **`install`**: stores every file in `SHELL`, then takes over at once.
 
@@ -265,7 +265,7 @@
 
    9.4. **`fetch`**: the face model (`storage.googleapis.com`, `.task`): from the cache `ccn-vtube-model` first, else downloaded and kept. The app's own files: from the network first (a new release arrives at the next start), stored as they come; from the cache when offline. Other addresses pass by untouched.
 
-10. **`index.html` and `src/style.css`.** The page holds the stage (the canvas, the camera preview, the message line and the corner badges) and the six-section control panel; the import map names `three`, `three/addons/` and `@pixiv/three-vrm` in `vendor/`. The style sheet sets the dark CCN colours, the stage above the panel on screens narrower than 760 pixels, and the OBS view's transparent page with the panel hidden.
+10. **`index.html` and `src/style.css`.** The page holds the stage (the canvas, the camera preview, the message line and the corner badges) and the six-section control panel, which includes, under 3D, **Find a VRM character**: plain links to VRoid Hub, Booth (searched for VRM) and VRoid Studio, opening in new tabs, with no code of their own (CCNV 1.0a4); the import map names `three`, `three/addons/` and `@pixiv/three-vrm` in `vendor/`. The style sheet sets the dark CCN colours, the stage above the panel on screens narrower than 760 pixels, and the OBS view's transparent page with the panel hidden.
 
 11. **Test hooks.** `?demo=1` gives motion without a camera. `window.__vtube` shows the state of the last frame. `poseFromResult`, `mirrorPose` and `eyeClosure` may be imported from `src/tracker.js` in the browser's console to check the calculations; for example a turn of 0.3 rad gives `yaw` 0.300, and −0.300 mirrored.
 

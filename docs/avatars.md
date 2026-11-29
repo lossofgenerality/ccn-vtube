@@ -1,12 +1,14 @@
 # Avatars for CCN VTube
 
-*CCNV 1.0a3 · Updated 29 November 2026, 00:35*
+*CCNV 1.0a4 · Updated 29 November 2026, 02:45*
 
 1. **The rule.** Every avatar used with CCN VTube is original or properly licensed: the built-in CCN avatars, the user's own VRoid model, or a model whose licence allows streaming. Characters belonging to others are not used.
 
 2. **3D: a VRM model.**
 
    2.1. Make one in **VRoid Studio** (free) and export it: Camera/Exporter → Export as VRM (VRM 1.0 or 0.x both work).
+
+   2.1a. **Or find one ready-made.** Under 3D, **Find a VRM character** opens **VRoid Hub** (pixiv's site of VRM characters), **Booth** (pixiv's shop, searched for VRM) and **VRoid Studio**, each in a new tab. Download the `.vrm` file there, then load it here. Each model's page states what its author allows (for example streaming, commercial use, changes): check that streaming is permitted before using a model on a stream.
 
    2.2. In CCN VTube: 3D → **Load my VRM model**. It is kept on that device until **Use the built-in sample** is pressed.
 

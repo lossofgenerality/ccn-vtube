@@ -1,6 +1,6 @@
 # CCN VTube
 
-*CCNV 1.0a3 · Updated 29 November 2026, 00:35 · By Dara O Shayda and Hikari Noor Hoshino (星野ヌール)*
+*CCNV 1.0a4 · Updated 29 November 2026, 02:45 · By Dara O Shayda and Hikari Noor Hoshino (星野ヌール)*
 *AI System Programming Laboratory*
 
 1. **How it is delivered.** CCN VTube is one installable web app, served from GitHub Pages: it installs on Windows, macOS, Linux, ChromeOS, iPhone, iPad and Android with its own icon and window, works offline after the first visit, and updates itself at its next start. No store build is made unless the owner says so (`common/app-delivery.md` in GitHub ccn-hoshino-and-colleagues). How to install it, and how it is used on a phone, is in **[docs/mobile.md](docs/mobile.md)**.
@@ -39,7 +39,7 @@
 
    4.7. [branding/README.md](branding/README.md): the CCNV logo, wordmark and icons.
 
-5. **Version.** The release carries one version string, **CCNV 1.0a3** (CCN VTube, release 1.0, alpha 3), shown at the foot of the controls. The commits behind each version are listed in `releases/`.
+5. **Version.** The release carries one version string, **CCNV 1.0a4** (CCN VTube, release 1.0, alpha 4), shown at the foot of the controls. The commits behind each version are listed in `releases/`.
 
 6. **Running it locally.** Any static web server will do, for example `python3 -m http.server 8000` in this folder, then `http://localhost:8000/`. The camera and microphone work only on `https://` addresses and on `localhost`. Adding `?demo=1` moves the avatar without a camera.
 
