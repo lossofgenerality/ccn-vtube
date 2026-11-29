@@ -1,6 +1,6 @@
 # Avatars for CCN VTube
 
-*CCNV 1.0a6 · Updated 29 November 2026, 08:35*
+*CCNV 1.0a7 · Updated 29 November 2026, 08:45*
 
 1. **The rule.** Every avatar used with CCN VTube is original or properly licensed: the built-in CCN avatars, the user's own VRoid model, or a model whose licence allows streaming. Characters belonging to others are not used.
 

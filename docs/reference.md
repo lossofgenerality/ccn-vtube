@@ -1,6 +1,6 @@
 # CCN VTube: reference of every function
 
-*CCNV 1.0a6 · Updated 29 November 2026, 08:35*
+*CCNV 1.0a7 · Updated 29 November 2026, 08:45*
 *By Dara O Shayda and Hikari Noor Hoshino (星野ヌール) · AI System Programming Laboratory*
 
 1. **What this document is.** Every function, method, event handler and message of CCN VTube, file by file, with what it takes, what it gives back, what it changes, and who calls it. Angles are in radians and times in seconds unless a name says `Ms`. "Pose" and "expression weights" are defined once in section 2 and used throughout.
@@ -31,11 +31,19 @@
 
       3.2.1. Fields, per eye: `mu` and `v`, the running mean and variance of the open-eye score (its resting level and how much it trembles there); `ceil`, the shut level; `high`, how long the score has been held above rest.
 
-      3.2.2. **`closure(i, v, dt)`** → 0 … 1 for eye `i` (0 left, 1 right) from its raw score `v`. A score below the resting level plus the larger of 0.12 and three spreads counts as resting and updates the mean and variance (k = 0.5, about 2 s; the spread kept between 0.02 and 0.1). A score held above that for over 1.5 s is taken as a new resting level (k = 1), since no blink lasts so long. The shut level follows higher scores at once (k = 10) and sinks over about a minute (k = 0.017), at least 0.25 above rest. The eye starts to close at the resting level plus the larger of four spreads and 0.3 of the way to shut, and is shut at nine-tenths of the way, with a smooth step; closures under 0.12 count as none.
+      3.2.2. **`closure(i, v, dt)`** → 0 … 1 for eye `i` (0 left, 1 right) from its raw score `v`. A score below the resting level plus the larger of 0.12 and three spreads counts as resting and updates the mean and variance (k = 0.5, about 2 s; the spread kept between 0.02 and 0.1). Only a score held above that for over 20 s is taken as a new resting level (k = 0.2); before CCNV 1.0a7 it was 1.5 s, which turned eyes held shut into the new "open" and reopened the avatar's eyes (The Bugz, Bug 7). The shut level follows higher scores at once (k = 10) and sinks over about a minute (k = 0.017), at least 0.25 above rest. The eye starts to close at the resting level plus the larger of four spreads and 0.3 of the way to shut, and is shut at nine-tenths of the way, with a smooth step; closures under 0.12 count as none.
 
       3.2.3. **`update(l, r, dt)`** → `[left, right]`. When the two closures differ by less than 0.25 they are drawn to their mean (no stray half-winks); from 0.6 apart each eye keeps its own (a real wink).
 
    3.3. **`class OneEuro`** (internal): the One Euro filter (Casiez, Roussel and Vogel, 2012). **`filter(v, dt)`** → the smoothed value: the cut-off frequency is `minCutoff` plus `beta` times the smoothed speed of change, so a still value is smoothed hard and a moving one followed quickly. **`alpha(cutoff, dt)`** (static) → the smoothing fraction for a cut-off frequency.
+
+   3.3a. **`class EyeCloser`** (CCNV 1.0a7): the eyes' final closure, from the lids' geometry and the calibrated blink score together, with hysteresis.
+
+      3.3a.1. Fields: `cal` (a `BlinkCalibrator`), `open` (each eye's learnt open aspect ratio), `shut` (each eye's state).
+
+      3.3a.2. **`geo(i, ear, pitch, dt)`** → the geometric closure of eye `i`, or `null` without landmarks. The open ratio is learnt from the first reading, then follows higher readings within about a second (k = 1.5) and sinks only very slowly (k = 0.011, about a minute and a half), so a shut eye never becomes the new "open"; it is learnt only while the head is nearly level and the eye open. Bending the head down narrows the lids as the camera sees them, so the expected opening is lowered by up to 30 % with the nod (fully at 0.6 rad, about 35°). Closure: 0 at 82 % of the expected opening, 1 at 45 %.
+
+      3.3a.3. **`update(bl, br, earL, earR, pitch, dt)`** → `[left, right]`, 0 open … 1 shut. Each eye: 70 % geometry and 30 % calibrated blink score (the blink score alone without landmarks); the two eyes drawn together unless one truly winks; then hysteresis: an eye becomes shut above 0.6 and open again only below 0.35; while shut it shows 1 (fully shut, without trembling); while open, below 0.3 it shows 0 and above it at most 0.6 (a squint).
 
    3.4. **`neutralPose()`** → a new pose with every number 0 and `tracked` false. Called by `poseFromResult`, `demoPose`, the frame loop (idle), and at start-up.
 
@@ -43,7 +51,9 @@
 
       3.5.1. Takes one Face Landmarker result for video: `faceBlendshapes` (52 named scores) and `facialTransformationMatrixes` (4 × 4, column-major).
 
-      3.5.2. Head angles: the matrix is decomposed (scale removed) into a quaternion, then into Euler angles in order YXZ, giving `pitch` (x), `yaw` (y) and `roll` (z).
+      3.5.2. Head angles: the matrix is decomposed (scale removed) into a quaternion, then into Euler angles in order XYZ, giving `pitch` (x), `yaw` (y) and `roll` (z): the order in which the renderers turn the bones. (CCNV 1.0a1–1.0a6 used the order YXZ, which is singular at a nod of 90°: with the head bent 70–85° down it magnified 2° of tracking noise into 6–17° of shaking; The Bugz, Bug 6.)
+
+      3.5.2a. **`poseFromResult(result, aspect)`** also measures each eye's opening from the landmarks: `earL` and `earR`, by **`eyeAspect(lm, idx, aspect)`** → the eye aspect ratio (Soukupová and Čech, 2016): the mean of the two lid-to-lid distances over the corner-to-corner width, with x scaled by `aspect` (the picture's width over its height). The six landmarks of each eye: right 33, 160, 158, 133, 153, 144; left 362, 385, 387, 263, 373, 380 (the subject's own sides). About 0.25–0.35 open, under 0.1 shut. `null` when the landmarks are missing.
 
       3.5.3. Mouth: `aa` from `jawOpen` without funnel or pucker; `oh` from jaw with funnel; `ou` from pucker with the jaw closed; `ee` from mouth stretch and smile with the jaw closed; `ih` from jaw with smile. Each clamped to 0 … 1.
 
@@ -63,13 +73,15 @@
 
    3.8. **`class FaceTracker`**: the camera and the Face Landmarker.
 
-      3.8.1. **`new FaceTracker(videoEl)`**: keeps the given `<video>` element (made inline and muted) for the camera picture. Fields: `landmarker`, `stream`, `running`, `raw` (last pose), `halfRate` (set by fast mode), `blinks` (a `BlinkCalibrator`), `filter` (a `PoseFilter`).
+      3.8.1. **`new FaceTracker(videoEl)`**: keeps the given `<video>` element (made inline and muted) for the camera picture. Fields: `landmarker`, `stream`, `running`, `raw` (last pose), `halfRate` (set by fast mode), `eyes` (an `EyeCloser`), `filter` (a `PoseFilter`), `lostFor`, `last` and `glitches` (for the hold-over and the glitch guard).
 
       3.8.2. **`async start()`**: asks for the camera (640 × 480, 30 frames a second, the front camera); plays it into the video element; on first use loads the vendored MediaPipe WebAssembly and creates the Face Landmarker (VIDEO mode, one face, blendshapes and matrices on), first on the GPU, then on the CPU if the GPU is refused. If the model cannot be downloaded, it stops the camera and throws an error saying that an internet connection is needed the first time. Throws the browser's own error (for example `NotAllowedError`) when the camera is refused. Called by `startCamera` in `app.js`.
 
       3.8.3. **`stop()`**: stops every camera track, clears the video and the last pose, and sets `running` to false. Called by the camera button, by the OBS button, and by `start` on failure.
 
-      3.8.4. **`update(nowMs)`** → the latest raw pose, or `null`. Does nothing until the camera is running and the video has a frame; in fast mode it detects on every second call only; it skips frames the camera has not yet replaced; otherwise it runs `detectForVideo` and `poseFromResult`, calibrates the blinks with `blinks.update` and smooths the pose with `filter.apply`, using the time since the previous detection. A detection error is logged and the previous pose kept. Called by the frame loop.
+      3.8.3a. **`process(res, nowMs, aspect)`** → the smoothed pose, kept in `raw` (CCNV 1.0a7; separate from `update` so that it can be tested with synthetic results). **Hold-over:** when no face is found, the last pose is held for 0.6 s before `raw` becomes `null` (before 1.0a7 every lost frame dropped the avatar to its idle pose, so a head bent far down, where the face is often lost, snapped between the two; Bug 6). **Glitch guard:** a detection whose head angles jump more than 0.35 rad (20°) from the last good one is ignored, up to two in a row; a third is accepted as real movement. **Limits:** nod −0.9 … 1.1 rad, turn ±1.1, tilt ±0.8. **Eyes:** `eyes.update`; gaze held still in proportion to the eyes' closure (the iris scores are meaningless behind shut lids). Then `filter.apply`.
+
+      3.8.4. **`update(nowMs)`** → the latest raw pose, or `null`. Does nothing until the camera is running and the video has a frame; in fast mode it detects on every second call only; it skips frames the camera has not yet replaced; otherwise it runs `detectForVideo` and passes the result to `process`, with the picture's aspect. A detection error is logged and the previous pose kept. Called by the frame loop.
 
    3.9. **`demoPose(t)`** → a pose made from sines of the time `t`: slow head movement, a blink every 3.7 s, speech in bursts, smiles, brows and gaze. Used by **Demo motion**, by `?demo=1`, and by every development test.
 
@@ -267,7 +279,7 @@
 
 9. **`sw.js`: the service worker.**
 
-   9.1. **`CACHE`**: the cache's name, changed with each release (`ccn-vtube-2026-11-29T0835`), so a new release replaces the old files. **`SHELL`**: the app's files kept for offline use.
+   9.1. **`CACHE`**: the cache's name, changed with each release (`ccn-vtube-2026-11-29T0845`), so a new release replaces the old files. **`SHELL`**: the app's files kept for offline use.
 
    9.2. **`install`**: stores every file in `SHELL`, fetched past the browser's own cache, then takes over at once.
 
@@ -277,7 +289,7 @@
 
 10. **`index.html` and `src/style.css`.** The page holds the stage (the canvas, the camera preview, the message line and the corner badges) and the six-section control panel, which includes, under 3D, **Find a VRM character**: plain links to VRoid Hub, Booth (searched for VRM) and VRoid Studio, opening in new tabs, with no code of their own (CCNV 1.0a4); the import map names `three`, `three/addons/` and `@pixiv/three-vrm` in `vendor/`. The style sheet sets the dark CCN colours, the stage above the panel on screens narrower than 760 pixels, and the OBS view's transparent page with the panel hidden.
 
-11. **Test hooks.** `?demo=1` gives motion without a camera. `window.__vtube` shows the state of the last frame. `poseFromResult`, `mirrorPose`, `BlinkCalibrator`, `PoseFilter` and `smileToHappy` may be imported from `src/tracker.js` in the browser's console to check the calculations; for example a turn of 0.3 rad gives `yaw` 0.300, and −0.300 mirrored.
+11. **Test hooks.** `?demo=1` gives motion without a camera. `window.__vtube` shows the state of the last frame. `poseFromResult`, `eyeAspect`, `mirrorPose`, `BlinkCalibrator`, `EyeCloser`, `PoseFilter` and `smileToHappy` may be imported from `src/tracker.js` in the browser's console to check the calculations; for example a turn of 0.3 rad gives `yaw` 0.300, and −0.300 mirrored.
 
 ---
 © Computational Classnotes · CC BY-NC-SA 4.0

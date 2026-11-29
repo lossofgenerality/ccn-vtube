@@ -1,6 +1,6 @@
 # CCNV · branding
 
-*CCNV 1.0a6 · Updated 29 November 2026, 08:35. Made in the style of the CCN Voices and CCN TV marks (GitHub ccn-voices `branding/`, GitHub ccn-tv `ccn/brand/`). Approved by the owner, 29 November 2026, 00:41. The three pieces are also kept separately for future use in GitHub ccn-hoshino-and-colleagues, `common/brand/ccnv/`.*
+*CCNV 1.0a7 · Updated 29 November 2026, 08:45. Made in the style of the CCN Voices and CCN TV marks (GitHub ccn-voices `branding/`, GitHub ccn-tv `ccn/brand/`). Approved by the owner, 29 November 2026, 00:41. The three pieces are also kept separately for future use in GitHub ccn-hoshino-and-colleagues, `common/brand/ccnv/`.*
 
 1. **The wordmark:** "CCN V" in the thick rounded letters of the CCN Voices and CCN TV wordmarks, then **the CCNV creature**: an original kawaii creature of Computational Classnotes, winking, with a gold star hair-clip, inside the four corners of a face-tracking frame. All orange on black.
 

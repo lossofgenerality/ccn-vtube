@@ -26,8 +26,10 @@ export class BlinkCalibrator {
     let sd = Math.sqrt(this.v[i]);
     const resting = v < this.mu[i] + Math.max(0.12, 3 * sd);
     this.high[i] = resting ? 0 : this.high[i] + dt;
-    if (resting || this.high[i] > 1.5) {
-      const d = v - this.mu[i], rate = resting ? 0.5 : 1;
+    // a high score is a shut eye, however long it is held (1.0a6 took over 1.5 s as a new resting level, which
+    // reopened the avatar's eyes while the user's stayed shut); only a long stretch (20 s) re-learns the rest
+    if (resting || this.high[i] > 20) {
+      const d = v - this.mu[i], rate = resting ? 0.5 : 0.2;
       this.mu[i] += d * k(rate); this.v[i] += (d * d - this.v[i]) * k(rate);
       this.v[i] = Math.max(0.0004, Math.min(0.01, this.v[i])); sd = Math.sqrt(this.v[i]);
     }
@@ -46,6 +48,46 @@ export class BlinkCalibrator {
     const w = Math.max(0, Math.min(1, (Math.abs(a - b) - 0.25) / 0.35)); // 0: draw together … 1: a real wink
     const m = (a + b) / 2;
     return [m + (a - m) * w, m + (b - m) * w];
+  }
+}
+
+/** The eyes' final closure (CCNV 1.0a7): the lids' geometry (eye aspect ratio) and the calibrated blink score
+ *  together, with hysteresis, so that a shut eye stays shut without trembling, and an open one stays open.
+ *  - The open-eye aspect ratio is learnt per eye: it follows higher readings within about a second, and sinks
+ *    only very slowly (about a minute and a half), so a shut eye never becomes the new "open".
+ *  - Bending the head down narrows the lids as seen by the camera; the expected opening is lowered with the nod,
+ *    and nothing is learnt while the head is bent.
+ *  - Geometry closure: 0 at 82 % of the open ratio, 1 at 45 %. Combined: 70 % geometry, 30 % blink score
+ *    (blink score alone when the landmarks are missing).
+ *  - Hysteresis: an eye counts as shut from 0.6, and open again only below 0.35; while shut it shows fully
+ *    shut. Partly closed (a squint) shows between 0.3 and 0.6. */
+export class EyeCloser {
+  constructor() { this.cal = new BlinkCalibrator(); this.open = [null, null]; this.shut = [false, false]; }
+  geo(i, ear, pitch, dt) {
+    if (ear == null) return null;
+    const k = (rate) => 1 - Math.exp(-dt * rate);
+    const bend = Math.max(0, Math.min(1, pitch / 0.6)); // 0 level … 1 bent 35° or more down
+    if (this.open[i] == null) this.open[i] = ear;
+    const ref = this.open[i] * (1 - 0.3 * bend);
+    if (bend < 0.3 && !this.shut[i] && ear > ref * 0.82) this.open[i] += (ear - this.open[i]) * (ear > this.open[i] ? k(1.5) : k(0.15));
+    else if (ear > this.open[i]) this.open[i] += (ear - this.open[i]) * k(1.5);
+    else this.open[i] += (ear - this.open[i]) * k(0.011);
+    return Math.max(0, Math.min(1, (ref * 0.82 - ear) / (ref * 0.37)));
+  }
+  /** Raw blink scores, eye aspect ratios (or null) and the nod → [left, right] closures, 0 open … 1 shut. */
+  update(bl, br, earL, earR, pitch, dt) {
+    const [sl, sr] = this.cal.update(bl, br, dt);
+    const gl = this.geo(0, earL, pitch, dt), gr = this.geo(1, earR, pitch, dt);
+    const mix = (g, s) => (g == null ? s : 0.7 * g + 0.3 * s);
+    let c = [mix(gl, sl), mix(gr, sr)];
+    // the two eyes drawn together unless one truly winks
+    const w = Math.max(0, Math.min(1, (Math.abs(c[0] - c[1]) - 0.25) / 0.35)), m = (c[0] + c[1]) / 2;
+    c = c.map((x) => m + (x - m) * w);
+    return c.map((x, i) => {
+      if (this.shut[i] ? x < 0.35 : x > 0.6) this.shut[i] = !this.shut[i];
+      if (this.shut[i]) return 1;
+      return x < 0.3 ? 0 : Math.min(0.6, x);
+    });
   }
 }
 
@@ -71,7 +113,19 @@ export function neutralPose() {
 }
 
 /** Turns one frame of Face Landmarker output into a raw pose (not yet smoothed or mirrored). */
-export function poseFromResult(result) {
+// The six landmarks of each eye (MediaPipe face mesh): two corners, two points on each lid.
+// The subject's right eye appears on the left of the camera picture.
+const EYE_R = [33, 160, 158, 133, 153, 144], EYE_L = [362, 385, 387, 263, 373, 380];
+/** Eye aspect ratio (Soukupová and Čech, 2016): the lids' opening over the eye's width; about 0.25–0.35 open,
+ *  under 0.1 shut, whatever the blink score says. `aspect` is the picture's width over its height. */
+export function eyeAspect(lm, idx, aspect) {
+  const P = idx.map((i) => lm[i]);
+  const d = (a, b) => Math.hypot((a.x - b.x) * aspect, a.y - b.y);
+  const w = d(P[0], P[3]);
+  return w > 1e-6 ? (d(P[1], P[5]) + d(P[2], P[4])) / (2 * w) : 0;
+}
+
+export function poseFromResult(result, aspect = 4 / 3) {
   if (!result || !result.faceBlendshapes || !result.faceBlendshapes.length) return null;
   const b = {};
   for (const c of result.faceBlendshapes[0].categories) b[c.categoryName] = c.score;
@@ -81,12 +135,17 @@ export function poseFromResult(result) {
   if (mats && mats.length) {
     const m = new Matrix4().fromArray(mats[0].data);
     const q = new Quaternion(); m.decompose(new Vector3(), q, new Vector3());
-    const e = new Euler().setFromQuaternion(q, 'YXZ');
+    // Order XYZ, the order in which the renderers turn the bones. The order YXZ (CCNV 1.0a1–1.0a6) is singular
+    // at a nod of 90°: with the head bent far down it magnified 2° of tracking noise into 6–17° of shaking.
+    const e = new Euler().setFromQuaternion(q, 'XYZ');
     p.pitch = e.x; p.yaw = e.y; p.roll = e.z;
   }
   const g = (k) => b[k] || 0;
   // "Left" and "Right" are the subject's own left and right.
   p.blinkL = g('eyeBlinkLeft'); p.blinkR = g('eyeBlinkRight'); // raw scores; FaceTracker calibrates them
+  const lm = result.faceLandmarks && result.faceLandmarks[0];
+  p.earL = p.earR = null;
+  if (lm && lm.length > 387) { p.earL = eyeAspect(lm, EYE_L, aspect); p.earR = eyeAspect(lm, EYE_R, aspect); }
   const jaw = g('jawOpen'), funnel = g('mouthFunnel'), pucker = g('mouthPucker');
   const smile = (g('mouthSmileLeft') + g('mouthSmileRight')) / 2;
   const stretch = (g('mouthStretchLeft') + g('mouthStretchRight')) / 2;
@@ -161,7 +220,8 @@ export class FaceTracker {
     this.video.playsInline = true; this.video.muted = true;
     this.landmarker = null; this.stream = null; this.running = false;
     this.lastTime = -1; this.raw = null; this.frame = 0; this.halfRate = false;
-    this.blinks = new BlinkCalibrator(); this.filter = new PoseFilter(0.5); this.lastMs = 0;
+    this.eyes = new EyeCloser(); this.filter = new PoseFilter(0.5); this.lastMs = 0;
+    this.lostFor = 0; this.last = null; this.glitches = 0;
   }
   async start() {
     this.stream = await navigator.mediaDevices.getUserMedia({
@@ -188,6 +248,38 @@ export class FaceTracker {
     if (this.stream) for (const t of this.stream.getTracks()) t.stop();
     this.stream = null; this.video.srcObject = null;
   }
+  /** One detection → the smoothed pose in `raw` (CCNV 1.0a7). Separate from `update` so that it can be tested
+   *  with synthetic results.
+   *  - **Hold-over:** when the face is lost (common with the head bent far down) the last pose is held for 0.6 s
+   *    instead of dropping at once to the idle pose; before 1.0a7 the head snapped between the two.
+   *  - **Glitch guard:** a single detection whose head angles jump by more than 0.35 rad (20°) from the last good
+   *    one is ignored; if the jump persists for a third detection it is real, and accepted.
+   *  - **Limits:** nod −0.9 … 1.1 rad, turn ±1.1, tilt ±0.8.
+   *  - **Eyes:** closures from `EyeCloser`; gaze is held still while the eyes are shut (the iris scores are
+   *    meaningless then). */
+  process(res, nowMs, aspect) {
+    const dt = this.lastMs ? Math.min(0.2, Math.max(1 / 240, (nowMs - this.lastMs) / 1000)) : 1 / 30; this.lastMs = nowMs;
+    const p = poseFromResult(res, aspect);
+    if (!p) {
+      this.lostFor += dt;
+      if (this.lostFor > 0.6) this.raw = null; // otherwise keep showing the last pose
+      return this.raw;
+    }
+    this.lostFor = 0;
+    if (this.last) {
+      const jump = Math.max(Math.abs(p.yaw - this.last.yaw), Math.abs(p.pitch - this.last.pitch), Math.abs(p.roll - this.last.roll));
+      if (jump > 0.35 && this.glitches < 2) { this.glitches++; return this.raw; }
+    }
+    this.glitches = 0;
+    const cl = (v, a, b) => Math.max(a, Math.min(b, v));
+    p.pitch = cl(p.pitch, -0.9, 1.1); p.yaw = cl(p.yaw, -1.1, 1.1); p.roll = cl(p.roll, -0.8, 0.8);
+    this.last = { yaw: p.yaw, pitch: p.pitch, roll: p.roll };
+    [p.blinkL, p.blinkR] = this.eyes.update(p.blinkL, p.blinkR, p.earL, p.earR, p.pitch, dt);
+    const shut = Math.max(p.blinkL, p.blinkR);
+    p.gazeX *= 1 - shut; p.gazeY *= 1 - shut;
+    this.raw = this.filter.apply(p, dt);
+    return this.raw;
+  }
   /** Returns the latest raw pose, or null when no face is seen. */
   update(nowMs) {
     if (!this.running || !this.landmarker || this.video.readyState < 2) return null;
@@ -196,10 +288,8 @@ export class FaceTracker {
     if (this.video.currentTime === this.lastTime) return this.raw;
     this.lastTime = this.video.currentTime;
     try {
-      const p = poseFromResult(this.landmarker.detectForVideo(this.video, nowMs));
-      const dt = this.lastMs ? Math.min(0.2, (nowMs - this.lastMs) / 1000) : 1 / 30; this.lastMs = nowMs;
-      if (p) { [p.blinkL, p.blinkR] = this.blinks.update(p.blinkL, p.blinkR, dt); this.raw = this.filter.apply(p, dt); }
-      else this.raw = null;
+      const res = this.landmarker.detectForVideo(this.video, nowMs);
+      this.process(res, nowMs, (this.video.videoWidth / this.video.videoHeight) || 4 / 3);
     } catch (e) { console.warn(e); }
     return this.raw;
   }

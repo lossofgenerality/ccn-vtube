@@ -1,6 +1,6 @@
 # Streaming CCN VTube with OBS
 
-*CCNV 1.0a6 · Updated 29 November 2026, 08:35*
+*CCNV 1.0a7 · Updated 29 November 2026, 08:45*
 
 1. **The OBS view.** The page with `?view=obs` shows the avatar alone, without controls. Its address is made by **Open the OBS view** or **Copy its address**, and carries the avatar kind and background, for example `…/ccn-vtube/?view=obs&avatar=3d&bg=transparent`. In the OBS view, double-click (or press H or Esc) to show the controls; do the same to hide them.
 
@@ -38,7 +38,7 @@
 
    5.4. If the frame rate drops, fast mode switches on; it can be forced in the Performance section.
 
-   5.5. If the avatar trembles, raise **Steadiness**; if it lags behind you, lower it. The eyes calibrate themselves to your face in the first few seconds: look at the camera with your eyes open, and blink once or twice.
+   5.5. If the avatar trembles, raise **Steadiness**; if it lags behind you, lower it. The eyes calibrate themselves to your face in the first few seconds: look at the camera with your eyes open, head level, and blink once or twice.
 
 ---
 © Computational Classnotes · CC BY-NC-SA 4.0

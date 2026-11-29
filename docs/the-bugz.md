@@ -1,8 +1,72 @@
 # The Bugz
 
-*CCN VTube (CCNV) · Opened 29 November 2026, 08:14, at the owner's request · Updated 29 November 2026, 08:35*
+*CCN VTube (CCNV) · Opened 29 November 2026, 08:14, at the owner's request · Updated 29 November 2026, 08:45*
 
 1. **What this document is.** The log of CCN VTube's bugs: what the owner saw, what caused it, how it was fixed, how the fix was checked, and what was learnt. Newest first. Each bug keeps its number for good.
+
+## Bug 7. The eyes not closing, and trembling when shut
+
+27. **Reported** by the owner, 29 November 2026, 08:32, on CCNV 1.0a6:
+
+   > Eyes not only do not close but they jitter if I close my eyes.
+
+28. **Affected:** CCNV 1.0a5 and 1.0a6 (worst in 1.0a6); 2D and 3D.
+
+29. **Causes:**
+
+   29.1. **A shut eye became the new "open".** In 1.0a6, a blink score held high for over 1.5 s was taken as a new resting level: eyes held shut reopened on the avatar while the owner's stayed shut, and in between the closure wavered around its threshold: the trembling.
+
+   29.2. **The blink score alone is too weak on some faces.** On the owner's face the score may rise only a little when the eyes shut (in the simulation, from 0.30 to 0.45); the calibrated threshold then sat above it, and the eyes never closed.
+
+30. **Fix**, CCNV 1.0a7:
+
+   30.1. **The lids' geometry:** each eye's opening is now measured from six face landmarks (the eye aspect ratio), which closes clearly whatever the blink score does; each eye learns its own open opening, which never sinks to a shut one (it sinks over about a minute and a half), and is lowered as the head bends down, where the lids look narrower to the camera.
+
+   30.2. **Together:** 70 % geometry and 30 % calibrated blink score.
+
+   30.3. **Hysteresis:** an eye counts as shut above 0.6 and open again only below 0.35; while shut it shows fully shut, without trembling.
+
+   30.4. The 1.5 s rule replaced by 20 s; gaze held still while the eyes are shut.
+
+31. **Checked** in simulation (eyes held shut 3 s on a face whose blink score rises only from 0.30 to 0.45; blinks; a wink; looking down for 5 s):
+
+| | 1.0a6 | 1.0a7 |
+|---|---|---|
+| Eyes held shut: closure shown | 0 (never closed) | 1.00, trembling 0 |
+| A blink | 0 | 1.00 |
+| A left wink (left / right) | 0 / 0 | 1.00 / 0 |
+| Looking down: false closure | 0 | 0.06 |
+| Resting eye showing any closure | 0 % | 1 % (the moments after a blink) |
+
+32. **Status:** fixed in CCNV 1.0a7; awaiting the owner's live test.
+
+## Bug 6. The head jittering hard when bent far down
+
+33. **Reported** by the owner, 29 November 2026, 08:32, on CCNV 1.0a6:
+
+   > If I bend head all the way down often the head jitters hard.
+
+34. **Affected:** CCNV 1.0a1 to 1.0a6; 2D and 3D.
+
+35. **Causes:**
+
+   35.1. **The angle order.** The head's turn was read from the tracker in the order YXZ, which is singular at a nod of 90°: near it, small noise becomes large swings of turn and tilt. Measured: with 2° of tracking noise, the shaking of turn and tilt was ±2° with the head level, ±5.7° at 70° down, ±10° at 80° and ±17° at 85°. The renderers also turn the bones in the order XYZ, so the two did not agree at large nods.
+
+   35.2. **Losing the face.** With the head bent far down the tracker often loses the face for a frame or two; each time, the app dropped at once to its idle pose (head level), then returned: the head snapped between the two.
+
+   35.3. **Glitch frames.** A single bad detection could swing the head by tens of degrees.
+
+36. **Fix**, CCNV 1.0a7: angles read in the order XYZ (the renderers' own; noise stays ±2° at any nod); the last pose held for 0.6 s when the face is lost; a single detection jumping more than 20° ignored (a jump that lasts three detections is real, and accepted); the nod limited to 63° down and 52° up, the turn to 63° and the tilt to 46°.
+
+37. **Checked** in simulation through the whole app loop (head bent 75° down, 2° of noise, the face lost in 20 % of frames, 3 % glitch frames of 40°):
+
+| | 1.0a6 | 1.0a7 |
+|---|---|---|
+| Nod | 57° ± 15.8° | 63° (the limit), steady |
+| Turn: shaking | ± 6.3° | ± 2.1° (the tracker's own noise) |
+| Tilt: shaking | ± 5.9° | ± 0.6° |
+
+38. **Status:** fixed in CCNV 1.0a7; awaiting the owner's live test.
 
 ## Bug 5. The eyes twitching
 
